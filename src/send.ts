@@ -345,7 +345,7 @@ export async function sendMessageFeishu(
   });
 
   // Log bot reply to group chat history
-  if (result.chatId && to.startsWith("chat:")) {
+  if (result.chatId && (to.startsWith("chat:") || to.startsWith("oc_"))) {
     appendChatHistory({
       messageId: result.messageId,
       timestamp: new Date().toISOString(),
@@ -389,7 +389,7 @@ export async function sendCardFeishu(params: SendFeishuCardParams): Promise<Feis
   });
 
   // Log bot card reply to group chat history
-  if (result.chatId && to.startsWith("chat:")) {
+  if (result.chatId && (to.startsWith("chat:") || to.startsWith("oc_"))) {
     // Extract text from card markdown element
     const body = card?.body as { elements?: Array<{ tag?: string; content?: string }> } | undefined;
     const cardText =
