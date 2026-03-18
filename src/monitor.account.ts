@@ -52,20 +52,16 @@ function getGlobalGroupQueue(
     globalGroupQueue = new GroupMessageQueue<GroupQueueItem>({
       consume: async (item) => {
         const { event, accountId, cfg, runtime, chatHistories } = item.event;
-        const chatId = event.message.chat_id?.trim() || "unknown";
-        const enqueue = getOrCreateChatQueue(accountId);
-        const task = () =>
-          handleFeishuMessage({
-            cfg,
-            event,
-            botOpenId: botOpenIds.get(accountId),
-            botName: botNames.get(accountId),
-            runtime,
-            chatHistories,
-            accountId,
-            processingClaimHeld: true,
-          });
-        await enqueue(chatId, task);
+        await handleFeishuMessage({
+          cfg,
+          event,
+          botOpenId: botOpenIds.get(accountId),
+          botName: botNames.get(accountId),
+          runtime,
+          chatHistories,
+          accountId,
+          processingClaimHeld: true,
+        });
       },
       onError: (chatId, err) => {
         error(`feishu: group queue consumer error for ${chatId}: ${String(err)}`);
@@ -74,18 +70,6 @@ function getGlobalGroupQueue(
     });
   }
   return globalGroupQueue;
-}
-
-// Per-account chat queues (serial per chat within an account)
-const chatQueues = new Map<string, ReturnType<typeof createChatQueue>>();
-
-function getOrCreateChatQueue(accountId: string): ReturnType<typeof createChatQueue> {
-  let q = chatQueues.get(accountId);
-  if (!q) {
-    q = createChatQueue();
-    chatQueues.set(accountId, q);
-  }
-  return q;
 }
 
 export type FeishuReactionCreatedEvent = {
@@ -207,25 +191,6 @@ type RegisterEventHandlersContext = {
   fireAndForget?: boolean;
 };
 
-/**
- * Per-chat serial queue that ensures messages from the same chat are processed
- * in arrival order while allowing different chats to run concurrently.
- */
-function createChatQueue() {
-  const queues = new Map<string, Promise<void>>();
-  return (chatId: string, task: () => Promise<void>): Promise<void> => {
-    const prev = queues.get(chatId) ?? Promise.resolve();
-    const next = prev.then(task, task);
-    queues.set(chatId, next);
-    void next.finally(() => {
-      if (queues.get(chatId) === next) {
-        queues.delete(chatId);
-      }
-    });
-    return next;
-  };
-}
-
 function mergeFeishuDebounceMentions(
   entries: FeishuMessageEvent[],
 ): FeishuMessageEvent["message"]["mentions"] | undefined {
@@ -312,7 +277,6 @@ function registerEventHandlers(
   });
   const log = runtime?.log ?? console.log;
   const error = runtime?.error ?? console.error;
-  const enqueue = getOrCreateChatQueue(accountId);
 
   // Global shared group queue: all bots in the same group share one queue,
   // keyed by chatId, so messages are processed strictly in arrival order.
@@ -325,19 +289,17 @@ function registerEventHandlers(
       // Group messages go through the shared queue with account context
       groupQueue.enqueue(chatId, { event, accountId, cfg, runtime, chatHistories });
     } else {
-      // DMs are processed immediately (no queue)
-      const task = () =>
-        handleFeishuMessage({
-          cfg,
-          event,
-          botOpenId: botOpenIds.get(accountId),
-          botName: botNames.get(accountId),
-          runtime,
-          chatHistories,
-          accountId,
-          processingClaimHeld: true,
-        });
-      await enqueue(chatId, task);
+      // DMs are processed directly (no queue needed)
+      await handleFeishuMessage({
+        cfg,
+        event,
+        botOpenId: botOpenIds.get(accountId),
+        botName: botNames.get(accountId),
+        runtime,
+        chatHistories,
+        accountId,
+        processingClaimHeld: true,
+      });
     }
   };
   const resolveSenderDebounceId = (event: FeishuMessageEvent): string | undefined => {
