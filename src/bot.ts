@@ -1394,15 +1394,18 @@ export async function handleFeishuMessage(params: {
         botOpenId,
         botNameMap: accountNameMap,
       });
-      if (missed.contextText) {
-        combinedBody = `${missed.contextText}\n\n${combinedBody}`;
-      }
 
       const teammatesInfo = buildTeammatesContext(accountId, accountsCfg as Record<string, unknown> | undefined, log);
-      if (teammatesInfo) {
+      if (isGroup && teammatesInfo) {
         combinedBody = `${teammatesInfo}\n${combinedBody}`;
         log(`feishu[${account.accountId}]: prepended teammates context`);
       }
+
+      if (isGroup && missed.contextText) {
+        combinedBody = `${missed.contextText}\n\n${combinedBody}`;
+      }
+
+
     }
 
     const inboundHistory =
