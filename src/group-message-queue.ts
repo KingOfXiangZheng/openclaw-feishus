@@ -56,17 +56,31 @@ export class GroupMessageQueue<T> {
 
   private startConsumer(chatId: string, state: GroupState<T>): void {
     state.consuming = true;
+    this.opts.log?.(`group-queue[${chatId}]: consumer started`);
+    let seq = 0;
 
     const loop = async () => {
       while (state.queue.length > 0) {
+        seq++;
+        const remaining = state.queue.length;
         const item = state.queue.shift()!;
+        const waitMs = Date.now() - item.enqueuedAt;
+        this.opts.log?.(
+          `group-queue[${chatId}]: consuming #${seq} (waited ${waitMs}ms, remaining=${remaining - 1})`,
+        );
         try {
+          const start = Date.now();
           await this.opts.consume(item);
+          const elapsed = Date.now() - start;
+          this.opts.log?.(
+            `group-queue[${chatId}]: finished #${seq} in ${elapsed}ms`,
+          );
         } catch (err) {
           this.opts.onError?.(chatId, err);
         }
       }
       state.consuming = false;
+      this.opts.log?.(`group-queue[${chatId}]: consumer idle, processed ${seq} message(s)`);
       // Clean up empty groups to avoid memory leak
       if (state.queue.length === 0) {
         this.groups.delete(chatId);
