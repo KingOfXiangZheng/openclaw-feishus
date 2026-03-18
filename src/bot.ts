@@ -1424,7 +1424,7 @@ export async function handleFeishuMessage(params: {
     }
 
     const inboundHistory =
-      isGroup && historyKey && historyLimit > 0 && chatHistories
+      isGroup && historyKey && historyLimit > 0 && chatHistories && false
         ? (chatHistories.get(historyKey) ?? []).map((entry) => ({
             sender: entry.sender,
             body: entry.body,
