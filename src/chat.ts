@@ -71,6 +71,8 @@ async function getChatMembers(
   };
 }
 
+export { getChatMembers, getChatInfo };
+
 export function registerFeishuChatTools(api: OpenClawPluginApi) {
   if (!api.config) {
     api.logger.debug?.("feishu_chat: No config available, skipping chat tools");
