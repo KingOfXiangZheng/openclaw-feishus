@@ -166,7 +166,7 @@ export async function buildMissedGroupContext(params: {
     if (e.senderType === "bot" && botNameMap) {
       name = botNameMap.get(e.senderId) ?? botNameMap.get(e.senderName ?? "") ?? name;
     }
-    const tag = e.senderType === "bot" ? "[bot]" : "";
+    const tag = e.senderType === "bot" ? "[bot]" : "[user]";
     return `${name}${tag}: ${e.content}`;
   });
 

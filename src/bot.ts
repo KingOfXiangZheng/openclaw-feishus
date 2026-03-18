@@ -36,6 +36,21 @@ import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
 import { botNames, botOpenIds } from "./monitor.state.js";
 
+const recordedMessageIds = new Set<string>();
+const MAX_RECORDED_IDS = 1000;
+
+function markMessageRecorded(messageId: string): boolean {
+  if (recordedMessageIds.has(messageId)) {
+    return false;
+  }
+  if (recordedMessageIds.size >= MAX_RECORDED_IDS) {
+    const first = recordedMessageIds.values().next().value;
+    if (first) recordedMessageIds.delete(first);
+  }
+  recordedMessageIds.add(messageId);
+  return true;
+}
+
 function buildTeammatesContext(
   excludeAccountId: string,
   accountsCfg: Record<string, unknown> | undefined,
@@ -1020,7 +1035,8 @@ export async function handleFeishuMessage(params: {
   );
 
   // Persist chat history to disk (fire-and-forget, never block message processing)
-  if (isGroup) {
+  // Deduplicate: only record each message once across all bots
+  if (isGroup && markMessageRecorded(ctx.messageId)) {
     appendChatHistory({
       messageId: ctx.messageId,
       timestamp: new Date(
