@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export type ChatHistoryEntry = {
@@ -14,7 +15,7 @@ export type ChatHistoryEntry = {
   contentType: string;
 };
 
-const DEFAULT_HISTORY_DIR = join(process.cwd(), "chat-history");
+const DEFAULT_HISTORY_DIR = join(homedir(), ".openclaw", "feishu-group-history");
 
 let historyDir = DEFAULT_HISTORY_DIR;
 

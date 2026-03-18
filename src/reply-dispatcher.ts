@@ -7,6 +7,7 @@ import {
   type RuntimeEnv,
 } from "openclaw/plugin-sdk/feishu";
 import { resolveFeishuAccount } from "./accounts.js";
+import { appendChatHistory } from "./chat-history-logger.js";
 import { createFeishuClient } from "./client.js";
 import { sendMediaFeishu } from "./media.js";
 import type { MentionTarget } from "./mention.js";
@@ -217,6 +218,21 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
         text = buildMentionedCardContent(mentionTargets, text);
       }
       await streaming.close(text);
+
+      // Log streaming bot reply to group chat history
+      if (chatId) {
+        appendChatHistory({
+          messageId: `streaming_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          content: text,
+          senderId: accountId ?? "bot",
+          senderName: accountId,
+          senderType: "bot",
+          chatId,
+          chatType: "group",
+          contentType: "streaming_card",
+        }).catch(() => {});
+      }
     }
     streaming = null;
     streamingStartPromise = null;

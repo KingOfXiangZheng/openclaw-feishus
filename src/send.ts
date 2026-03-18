@@ -1,5 +1,6 @@
 import type { ClawdbotConfig } from "openclaw/plugin-sdk/feishu";
 import { resolveFeishuAccount } from "./accounts.js";
+import { appendChatHistory } from "./chat-history-logger.js";
 import { createFeishuClient } from "./client.js";
 import type { MentionTarget } from "./mention.js";
 import { buildMentionedMessage, buildMentionedCardContent } from "./mention.js";
@@ -333,7 +334,7 @@ export async function sendMessageFeishu(
   const { content, msgType } = buildFeishuPostMessagePayload({ messageText });
 
   const directParams = { receiveId, receiveIdType, content, msgType };
-  return sendReplyOrFallbackDirect(client, {
+  const result = await sendReplyOrFallbackDirect(client, {
     replyToMessageId,
     replyInThread,
     content,
@@ -342,6 +343,23 @@ export async function sendMessageFeishu(
     directErrorPrefix: "Feishu send failed",
     replyErrorPrefix: "Feishu reply failed",
   });
+
+  // Log bot reply to group chat history
+  if (result.chatId && to.startsWith("chat:")) {
+    appendChatHistory({
+      messageId: result.messageId,
+      timestamp: new Date().toISOString(),
+      content: text ?? "",
+      senderId: accountId ?? "bot",
+      senderName: accountId,
+      senderType: "bot",
+      chatId: result.chatId,
+      chatType: "group",
+      contentType: "text",
+    }).catch(() => {});
+  }
+
+  return result;
 }
 
 export type SendFeishuCardParams = {
@@ -360,7 +378,7 @@ export async function sendCardFeishu(params: SendFeishuCardParams): Promise<Feis
   const content = JSON.stringify(card);
 
   const directParams = { receiveId, receiveIdType, content, msgType: "interactive" };
-  return sendReplyOrFallbackDirect(client, {
+  const result = await sendReplyOrFallbackDirect(client, {
     replyToMessageId,
     replyInThread,
     content,
@@ -369,6 +387,30 @@ export async function sendCardFeishu(params: SendFeishuCardParams): Promise<Feis
     directErrorPrefix: "Feishu card send failed",
     replyErrorPrefix: "Feishu card reply failed",
   });
+
+  // Log bot card reply to group chat history
+  if (result.chatId && to.startsWith("chat:")) {
+    // Extract text from card markdown element
+    const body = card?.body as { elements?: Array<{ tag?: string; content?: string }> } | undefined;
+    const cardText =
+      body?.elements
+        ?.filter((e) => e.tag === "markdown")
+        .map((e) => e.content ?? "")
+        .join("\n") ?? "[card]";
+    appendChatHistory({
+      messageId: result.messageId,
+      timestamp: new Date().toISOString(),
+      content: cardText,
+      senderId: accountId ?? "bot",
+      senderName: accountId,
+      senderType: "bot",
+      chatId: result.chatId,
+      chatType: "group",
+      contentType: "interactive",
+    }).catch(() => {});
+  }
+
+  return result;
 }
 
 export async function updateCardFeishu(params: {
