@@ -15,7 +15,6 @@ import {
 } from "openclaw/plugin-sdk/feishu";
 import { resolveFeishuAccount } from "./accounts.js";
 import { createFeishuClient } from "./client.js";
-import { getChatMembers } from "./chat.js";
 import { finalizeFeishuMessageProcessing, tryRecordMessagePersistent } from "./dedup.js";
 import { maybeCreateDynamicAgent } from "./dynamic-agent.js";
 import { normalizeFeishuExternalKey } from "./external-keys.js";
@@ -35,6 +34,43 @@ import type { FeishuMessageContext, FeishuMediaInfo, ResolvedFeishuAccount } fro
 import type { DynamicAgentCreationConfig } from "./types.js";
 import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
+import { botNames, botOpenIds } from "./monitor.state.js";
+
+function buildTeammatesContext(excludeAccountId: string): string {
+  const teammates: Array<{ name: string; openId: string }> = [];
+
+  for (const [accountId, openId] of botOpenIds.entries()) {
+    if (accountId === excludeAccountId) continue;
+    if (!openId) continue;
+    const name = botNames.get(accountId);
+    if (name) {
+      teammates.push({ name, openId });
+    }
+  }
+
+  if (teammates.length === 0) {
+    return "";
+  }
+
+  const teammateList = teammates
+    .map((bot) => `${bot.name} @mention 格式： <at user_id="${bot.openId}">${bot.name}</at>`)
+    .join("\n");
+
+  const lines = [
+    "[System: 群内其他 AI 队友]",
+    teammateList,
+    "⚠️ 重要规则：",
+    "@mention 格式：<at user_id=\"openId\">名字</at>",
+  ];
+
+  for (const bot of teammates) {
+    lines.push(`   - 若要联系${bot.name}请按照输出： <at user_id="${bot.openId}">${bot.name}</at>`);
+  }
+  lines.push("   ！！！请严格按照这种格式进行@mention,不要按照名字（例如@quinn）,否则对方无法收到消息！！！");
+  lines.push("");
+
+  return lines.join("\n");
+}
 
 // --- Permission error extraction ---
 // Extract permission grant URL from Feishu API error response.
@@ -1350,49 +1386,10 @@ export async function handleFeishuMessage(params: {
         );
       }
 
-      try {
-        const client = createFeishuClient(account);
-        const membersResult = await getChatMembers(client, ctx.chatId, 100, undefined, "open_id");
-
-        const memberNameToOpenId = new Map<string, string>();
-        for (const member of membersResult.members) {
-          if (member.name) {
-            memberNameToOpenId.set(member.name.toLowerCase(), member.member_id);
-          }
-        }
-
-        const otherBots: Array<{ name: string; openId: string }> = [];
-        if (accountsCfg && typeof accountsCfg === "object") {
-          for (const [aid, acfg] of Object.entries(accountsCfg as Record<string, unknown>)) {
-            if (aid === accountId) continue;
-            const name = (acfg as Record<string, unknown>)?.name as string | undefined;
-            if (name && name.trim()) {
-              const openId = memberNameToOpenId.get(name.toLowerCase());
-              if (openId) {
-                otherBots.push({ name: name.trim(), openId });
-              }
-            }
-          }
-        }
-
-        if (otherBots.length > 0) {
-          const teammateLines = otherBots.map(
-            (bot) => `   - 若要联系${bot.name}请按照输出： <at user_id="${bot.openId}">${bot.name}</at>`,
-          );
-          const systemPrompt = [
-            "[System: 群内其他 AI 队友]",
-            ...otherBots.map((b) => b.name),
-            "⚠️ 重要规则：",
-            "@mention 格式：<at user_id=\"openId\">名字</at>",
-            ...teammateLines,
-            "   ！！！请严格按照这种格式进行@mention,不要按照名字（例如@quinn）,否则对方无法收到消息！！！",
-            "",
-          ].join("\n");
-          combinedBody = `${systemPrompt}\n\n${combinedBody}`;
-          log(`feishu[${account.accountId}]: prepended system prompt with ${otherBots.length} other bots`);
-        }
-      } catch (err) {
-        log(`feishu[${account.accountId}]: failed to fetch group members: ${String(err)}`);
+      const teammatesInfo = buildTeammatesContext(accountId);
+      if (teammatesInfo) {
+        combinedBody = `${teammatesInfo}\n${combinedBody}`;
+        log(`feishu[${account.accountId}]: prepended teammates context`);
       }
     }
 
