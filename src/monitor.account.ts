@@ -29,6 +29,65 @@ import type { FeishuChatType, ResolvedFeishuAccount } from "./types.js";
 
 const FEISHU_REACTION_VERIFY_TIMEOUT_MS = 1_500;
 
+// --- Global shared group message queue ---
+// A single queue instance shared across all accounts so that messages in the
+// same group are processed strictly in arrival order regardless of which bot
+// received them. Key = chatId.
+
+type GroupQueueItem = {
+  event: FeishuMessageEvent;
+  accountId: string;
+  cfg: ClawdbotConfig;
+  runtime?: RuntimeEnv;
+  chatHistories: Map<string, HistoryEntry[]>;
+};
+
+let globalGroupQueue: GroupMessageQueue<GroupQueueItem> | undefined;
+
+function getGlobalGroupQueue(
+  log: (msg: string) => void,
+  error: (msg: string) => void,
+): GroupMessageQueue<GroupQueueItem> {
+  if (!globalGroupQueue) {
+    globalGroupQueue = new GroupMessageQueue<GroupQueueItem>({
+      consume: async (item) => {
+        const { event, accountId, cfg, runtime, chatHistories } = item.event;
+        const chatId = event.message.chat_id?.trim() || "unknown";
+        const enqueue = getOrCreateChatQueue(accountId);
+        const task = () =>
+          handleFeishuMessage({
+            cfg,
+            event,
+            botOpenId: botOpenIds.get(accountId),
+            botName: botNames.get(accountId),
+            runtime,
+            chatHistories,
+            accountId,
+            processingClaimHeld: true,
+          });
+        await enqueue(chatId, task);
+      },
+      onError: (chatId, err) => {
+        error(`feishu: group queue consumer error for ${chatId}: ${String(err)}`);
+      },
+      log: (msg) => log(msg),
+    });
+  }
+  return globalGroupQueue;
+}
+
+// Per-account chat queues (serial per chat within an account)
+const chatQueues = new Map<string, ReturnType<typeof createChatQueue>>();
+
+function getOrCreateChatQueue(accountId: string): ReturnType<typeof createChatQueue> {
+  let q = chatQueues.get(accountId);
+  if (!q) {
+    q = createChatQueue();
+    chatQueues.set(accountId, q);
+  }
+  return q;
+}
+
 export type FeishuReactionCreatedEvent = {
   message_id: string;
   chat_id?: string;
@@ -253,38 +312,18 @@ function registerEventHandlers(
   });
   const log = runtime?.log ?? console.log;
   const error = runtime?.error ?? console.error;
-  const enqueue = createChatQueue();
+  const enqueue = getOrCreateChatQueue(accountId);
 
-  // Per-group message queue: messages are enqueued on arrival and consumed
-  // sequentially by a background loop, decoupling inbound events from processing.
-  const groupMessageQueue = new GroupMessageQueue<FeishuMessageEvent>({
-    consume: async (item) => {
-      const chatId = item.event.message.chat_id?.trim() || "unknown";
-      const task = () =>
-        handleFeishuMessage({
-          cfg,
-          event: item.event,
-          botOpenId: botOpenIds.get(accountId),
-          botName: botNames.get(accountId),
-          runtime,
-          chatHistories,
-          accountId,
-          processingClaimHeld: true,
-        });
-      await enqueue(chatId, task);
-    },
-    onError: (chatId, err) => {
-      error(`feishu[${accountId}]: group queue consumer error for ${chatId}: ${String(err)}`);
-    },
-    log: (msg) => log(msg),
-  });
+  // Global shared group queue: all bots in the same group share one queue,
+  // keyed by chatId, so messages are processed strictly in arrival order.
+  const groupQueue = getGlobalGroupQueue(log, error);
 
   const dispatchFeishuMessage = async (event: FeishuMessageEvent) => {
     const chatId = event.message.chat_id?.trim() || "unknown";
     const isGroup = event.message.chat_type === "group";
     if (isGroup) {
-      // Group messages go through the pending queue
-      groupMessageQueue.enqueue(chatId, event);
+      // Group messages go through the shared queue with account context
+      groupQueue.enqueue(chatId, { event, accountId, cfg, runtime, chatHistories });
     } else {
       // DMs are processed immediately (no queue)
       const task = () =>

@@ -2,9 +2,9 @@
  * Per-group message queue with a dedicated consumer loop.
  *
  * Messages are enqueued immediately on arrival and consumed sequentially
- * by a background loop per group. This decouples inbound event handling
- * from actual message processing, allowing batching, throttling, or
- * priority logic in the future.
+ * by a background loop keyed by chatId. All bots in the same group share
+ * one queue, so messages are processed strictly in arrival order regardless
+ * of which bot received them.
  */
 
 export type QueuedMessage<T> = {
