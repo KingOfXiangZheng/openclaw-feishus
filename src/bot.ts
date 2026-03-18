@@ -32,6 +32,7 @@ import { getFeishuRuntime } from "./runtime.js";
 import { getMessageFeishu, sendMessageFeishu } from "./send.js";
 import type { FeishuMessageContext, FeishuMediaInfo, ResolvedFeishuAccount } from "./types.js";
 import type { DynamicAgentCreationConfig } from "./types.js";
+import { appendChatHistory } from "./chat-history-logger.js";
 
 // --- Permission error extraction ---
 // Extract permission grant URL from Feishu API error response.
@@ -964,6 +965,25 @@ export async function handleFeishuMessage(params: {
   log(
     `feishu[${account.accountId}]: received message from ${ctx.senderOpenId} in ${ctx.chatId} (${ctx.chatType})`,
   );
+
+  // Persist chat history to disk (fire-and-forget, never block message processing)
+  if (isGroup) {
+    appendChatHistory({
+      messageId: ctx.messageId,
+      timestamp: new Date(
+        event.message.create_time ? parseInt(event.message.create_time, 10) : Date.now(),
+      ).toISOString(),
+      content: ctx.content,
+      senderId: ctx.senderOpenId,
+      senderName: ctx.senderName,
+      senderType: event.sender.sender_type === "app" ? "bot" : "human",
+      chatId: ctx.chatId,
+      chatType: ctx.chatType,
+      contentType: ctx.contentType,
+    }).catch((err) => {
+      log(`feishu[${account.accountId}]: failed to persist chat history: ${String(err)}`);
+    });
+  }
 
   // Log mention targets if detected
   if (ctx.mentionTargets && ctx.mentionTargets.length > 0) {
