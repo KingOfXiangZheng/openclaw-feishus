@@ -137,9 +137,11 @@ export async function buildMissedGroupContext(params: {
   chatId: string;
   accountId: string;
   botOpenId?: string;
+  /** Map<accountId, displayName> for resolving bot names in history. */
+  botNameMap?: Map<string, string>;
   limit?: number;
 }): Promise<GroupContextResult> {
-  const { chatId, accountId, botOpenId, limit = 50 } = params;
+  const { chatId, accountId, botOpenId, botNameMap, limit = 50 } = params;
   const since = getCursor(chatId, accountId);
 
   const allEntries = await readHistorySince(chatId, since);
@@ -159,7 +161,11 @@ export async function buildMissedGroupContext(params: {
   const trimmed = filtered.length > limit ? filtered.slice(-limit) : filtered;
 
   const lines = trimmed.map((e) => {
-    const name = e.senderName || e.senderId;
+    let name = e.senderName || e.senderId;
+    // Bot history stores accountId as senderName/senderId — resolve to display name
+    if (e.senderType === "bot" && botNameMap) {
+      name = botNameMap.get(e.senderId) ?? botNameMap.get(e.senderName ?? "") ?? name;
+    }
     const tag = e.senderType === "bot" ? "[bot]" : "";
     return `${name}${tag}: ${e.content}`;
   });

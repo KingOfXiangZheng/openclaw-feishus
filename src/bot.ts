@@ -34,6 +34,7 @@ import type { FeishuMessageContext, FeishuMediaInfo, ResolvedFeishuAccount } fro
 import type { DynamicAgentCreationConfig } from "./types.js";
 import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
+import { botNames as globalBotNames } from "./monitor.state.js";
 
 // --- Permission error extraction ---
 // Extract permission grant URL from Feishu API error response.
@@ -1328,11 +1329,12 @@ export async function handleFeishuMessage(params: {
         chatId: ctx.chatId,
         accountId,
         botOpenId,
+        botNameMap: globalBotNames,
       });
       if (missed.contextText) {
         combinedBody = `${missed.contextText}\n\n${combinedBody}`;
         log(
-          `feishu[${account.accountId}]: prepended ${missed.entries.length} missed history entries:\n${combinedBody}`,
+          `feishu[${account.accountId}]: prepended ${missed.entries.length} missed history entries:\n${missed.contextText}`,
         );
       }
     }
