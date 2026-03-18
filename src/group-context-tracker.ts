@@ -144,9 +144,15 @@ export async function buildMissedGroupContext(params: {
 
   const allEntries = await readHistorySince(chatId, since);
 
-  // Filter out the bot's own messages
+  // Filter out the bot's own messages.
+  // History records bot replies with senderId = accountId (e.g. "cli_xxx"),
+  // while botOpenId is the Feishu open_id (e.g. "ou_xxx"). Match both.
+  const selfIds = new Set<string>();
+  if (accountId) selfIds.add(accountId);
+  if (botOpenId) selfIds.add(botOpenId);
+
   const filtered = allEntries.filter((e) => {
-    if (e.senderType === "bot" && botOpenId && e.senderId === botOpenId) return false;
+    if (e.senderType === "bot" && selfIds.has(e.senderId)) return false;
     return true;
   });
 
