@@ -33,6 +33,7 @@ import { getMessageFeishu, sendMessageFeishu } from "./send.js";
 import type { FeishuMessageContext, FeishuMediaInfo, ResolvedFeishuAccount } from "./types.js";
 import type { DynamicAgentCreationConfig } from "./types.js";
 import { appendChatHistory } from "./chat-history-logger.js";
+import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
 
 // --- Permission error extraction ---
 // Extract permission grant URL from Feishu API error response.
@@ -1320,6 +1321,22 @@ export async function handleFeishuMessage(params: {
       });
     }
 
+    // Prepend missed group history from disk (messages this bot hasn't seen
+    // since its last turn, excluding its own replies).
+    if (isGroup && accountId) {
+      const missed = await buildMissedGroupContext({
+        chatId: ctx.chatId,
+        accountId,
+        botOpenId,
+      });
+      if (missed.contextText) {
+        combinedBody = `${missed.contextText}\n\n${combinedBody}`;
+        log(
+          `feishu[${account.accountId}]: prepended ${missed.entries.length} missed history entries:\n${missed.contextText}`,
+        );
+      }
+    }
+
     const inboundHistory =
       isGroup && historyKey && historyLimit > 0 && chatHistories
         ? (chatHistories.get(historyKey) ?? []).map((entry) => ({
@@ -1520,6 +1537,11 @@ export async function handleFeishuMessage(params: {
       log(
         `feishu[${account.accountId}]: broadcast dispatch complete for ${broadcastAgents.length} agents`,
       );
+
+      // Advance the per-bot history cursor so next turn only sees new messages
+      if (accountId) {
+        advanceCursorToNow(ctx.chatId, accountId);
+      }
     } else {
       // --- Single-agent dispatch (existing behavior) ---
       const ctxPayload = buildCtxPayloadForAgent(
@@ -1569,6 +1591,11 @@ export async function handleFeishuMessage(params: {
       log(
         `feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${counts.final})`,
       );
+
+      // Advance the per-bot history cursor so next turn only sees new messages
+      if (accountId) {
+        advanceCursorToNow(ctx.chatId, accountId);
+      }
 
       // Send fallback message and record to history when bot produces no reply
       if (isGroup && counts.final === 0) {
