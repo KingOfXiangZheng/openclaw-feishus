@@ -22,6 +22,7 @@ import { isMentionForwardRequest } from "./mention.js";
 import { fetchBotIdentityForMonitor } from "./monitor.startup.js";
 import { botNames, botOpenIds } from "./monitor.state.js";
 import { monitorWebhook, monitorWebSocket } from "./monitor.transport.js";
+import { GroupMessageQueue } from "./group-message-queue.js";
 import { getFeishuRuntime } from "./runtime.js";
 import { getMessageFeishu } from "./send.js";
 import type { FeishuChatType, ResolvedFeishuAccount } from "./types.js";
@@ -253,20 +254,52 @@ function registerEventHandlers(
   const log = runtime?.log ?? console.log;
   const error = runtime?.error ?? console.error;
   const enqueue = createChatQueue();
+
+  // Per-group message queue: messages are enqueued on arrival and consumed
+  // sequentially by a background loop, decoupling inbound events from processing.
+  const groupMessageQueue = new GroupMessageQueue<FeishuMessageEvent>({
+    consume: async (item) => {
+      const chatId = item.event.message.chat_id?.trim() || "unknown";
+      const task = () =>
+        handleFeishuMessage({
+          cfg,
+          event: item.event,
+          botOpenId: botOpenIds.get(accountId),
+          botName: botNames.get(accountId),
+          runtime,
+          chatHistories,
+          accountId,
+          processingClaimHeld: true,
+        });
+      await enqueue(chatId, task);
+    },
+    onError: (chatId, err) => {
+      error(`feishu[${accountId}]: group queue consumer error for ${chatId}: ${String(err)}`);
+    },
+    log: (msg) => log(msg),
+  });
+
   const dispatchFeishuMessage = async (event: FeishuMessageEvent) => {
     const chatId = event.message.chat_id?.trim() || "unknown";
-    const task = () =>
-      handleFeishuMessage({
-        cfg,
-        event,
-        botOpenId: botOpenIds.get(accountId),
-        botName: botNames.get(accountId),
-        runtime,
-        chatHistories,
-        accountId,
-        processingClaimHeld: true,
-      });
-    await enqueue(chatId, task);
+    const isGroup = event.message.chat_type === "group";
+    if (isGroup) {
+      // Group messages go through the pending queue
+      groupMessageQueue.enqueue(chatId, event);
+    } else {
+      // DMs are processed immediately (no queue)
+      const task = () =>
+        handleFeishuMessage({
+          cfg,
+          event,
+          botOpenId: botOpenIds.get(accountId),
+          botName: botNames.get(accountId),
+          runtime,
+          chatHistories,
+          accountId,
+          processingClaimHeld: true,
+        });
+      await enqueue(chatId, task);
+    }
   };
   const resolveSenderDebounceId = (event: FeishuMessageEvent): string | undefined => {
     const senderId =

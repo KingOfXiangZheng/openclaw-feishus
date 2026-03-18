@@ -1,0 +1,78 @@
+/**
+ * Per-group message queue with a dedicated consumer loop.
+ *
+ * Messages are enqueued immediately on arrival and consumed sequentially
+ * by a background loop per group. This decouples inbound event handling
+ * from actual message processing, allowing batching, throttling, or
+ * priority logic in the future.
+ */
+
+export type QueuedMessage<T> = {
+  event: T;
+  enqueuedAt: number;
+};
+
+export type GroupMessageQueueOptions<T> = {
+  /** Called for each message when it's consumed from the queue. */
+  consume: (item: QueuedMessage<T>) => Promise<void>;
+  /** Called when a consumer encounters an error. */
+  onError?: (chatId: string, err: unknown) => void;
+  /** Optional logger. */
+  log?: (msg: string) => void;
+};
+
+type GroupState<T> = {
+  queue: QueuedMessage<T>[];
+  consuming: boolean;
+};
+
+export class GroupMessageQueue<T> {
+  private groups = new Map<string, GroupState<T>>();
+  private opts: GroupMessageQueueOptions<T>;
+
+  constructor(opts: GroupMessageQueueOptions<T>) {
+    this.opts = opts;
+  }
+
+  /** Push a message into the group's queue. Starts the consumer if idle. */
+  enqueue(chatId: string, event: T): void {
+    let state = this.groups.get(chatId);
+    if (!state) {
+      state = { queue: [], consuming: false };
+      this.groups.set(chatId, state);
+    }
+    state.queue.push({ event, enqueuedAt: Date.now() });
+    this.opts.log?.(`group-queue[${chatId}]: enqueued, depth=${state.queue.length}`);
+
+    if (!state.consuming) {
+      this.startConsumer(chatId, state);
+    }
+  }
+
+  /** Returns current queue depth for a group. */
+  depth(chatId: string): number {
+    return this.groups.get(chatId)?.queue.length ?? 0;
+  }
+
+  private startConsumer(chatId: string, state: GroupState<T>): void {
+    state.consuming = true;
+
+    const loop = async () => {
+      while (state.queue.length > 0) {
+        const item = state.queue.shift()!;
+        try {
+          await this.opts.consume(item);
+        } catch (err) {
+          this.opts.onError?.(chatId, err);
+        }
+      }
+      state.consuming = false;
+      // Clean up empty groups to avoid memory leak
+      if (state.queue.length === 0) {
+        this.groups.delete(chatId);
+      }
+    };
+
+    void loop();
+  }
+}

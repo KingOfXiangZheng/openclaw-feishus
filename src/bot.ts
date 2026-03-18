@@ -1570,19 +1570,19 @@ export async function handleFeishuMessage(params: {
         `feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${counts.final})`,
       );
 
-      // Record bot no-reply event to chat history for completeness
+      // Send fallback message and record to history when bot produces no reply
       if (isGroup && counts.final === 0) {
-        appendChatHistory({
-          messageId: `noreply_${ctx.messageId}`,
-          timestamp: new Date().toISOString(),
-          content: "[no reply]",
-          senderId: account.accountId,
-          senderName: account.name,
-          senderType: "bot",
-          chatId: ctx.chatId,
-          chatType: ctx.chatType,
-          contentType: "no_reply",
-        }).catch(() => {});
+        const noReplyText = "🤖 机器人不想回答";
+        sendMessageFeishu({
+          cfg,
+          to: ctx.chatId,
+          text: noReplyText,
+          replyToMessageId: replyTargetMessageId,
+          replyInThread: replyInThread || undefined,
+          accountId: account.accountId,
+        }).catch((err) => {
+          log(`feishu[${account.accountId}]: failed to send no-reply fallback: ${String(err)}`);
+        });
       }
     }
   } catch (err) {
