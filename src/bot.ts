@@ -1332,7 +1332,7 @@ export async function handleFeishuMessage(params: {
       if (missed.contextText) {
         combinedBody = `${missed.contextText}\n\n${combinedBody}`;
         log(
-          `feishu[${account.accountId}]: prepended ${missed.entries.length} missed history entries:\n${missed.contextText}`,
+          `feishu[${account.accountId}]: prepended ${missed.entries.length} missed history entries:\n${combinedBody}`,
         );
       }
     }
