@@ -36,8 +36,13 @@ import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
 import { botNames, botOpenIds } from "./monitor.state.js";
 
-function buildTeammatesContext(excludeAccountId: string): string {
+function buildTeammatesContext(excludeAccountId: string, log: (msg: string) => void): string {
   const teammates: Array<{ name: string; openId: string }> = [];
+
+  log(`buildTeammatesContext: botOpenIds size=${botOpenIds.size}, botNames size=${botNames.size}`);
+  for (const [id, oid] of botOpenIds.entries()) {
+    log(`  botOpenIds: ${id} -> ${oid}, name: ${botNames.get(id)}`);
+  }
 
   for (const [accountId, openId] of botOpenIds.entries()) {
     if (accountId === excludeAccountId) continue;
@@ -49,6 +54,7 @@ function buildTeammatesContext(excludeAccountId: string): string {
   }
 
   if (teammates.length === 0) {
+    log(`buildTeammatesContext: no teammates found, returning empty`);
     return "";
   }
 
@@ -1386,7 +1392,7 @@ export async function handleFeishuMessage(params: {
         );
       }
 
-      const teammatesInfo = buildTeammatesContext(accountId);
+      const teammatesInfo = buildTeammatesContext(accountId, log);
       if (teammatesInfo) {
         combinedBody = `${teammatesInfo}\n${combinedBody}`;
         log(`feishu[${account.accountId}]: prepended teammates context`);
