@@ -34,7 +34,6 @@ import type { FeishuMessageContext, FeishuMediaInfo, ResolvedFeishuAccount } fro
 import type { DynamicAgentCreationConfig } from "./types.js";
 import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
-import { botNames as globalBotNames } from "./monitor.state.js";
 
 // --- Permission error extraction ---
 // Extract permission grant URL from Feishu API error response.
@@ -1325,11 +1324,23 @@ export async function handleFeishuMessage(params: {
     // Prepend missed group history from disk (messages this bot hasn't seen
     // since its last turn, excluding its own replies).
     if (isGroup && accountId) {
+      // Build accountId → display name map from config
+      const accountNameMap = new Map<string, string>();
+      const accountsCfg = (cfg.channels?.feishu as Record<string, unknown>)?.accounts;
+      if (accountsCfg && typeof accountsCfg === "object") {
+        for (const [aid, acfg] of Object.entries(accountsCfg as Record<string, unknown>)) {
+          const name = (acfg as Record<string, unknown>)?.name;
+          if (typeof name === "string" && name.trim()) {
+            accountNameMap.set(aid, name.trim());
+          }
+        }
+      }
+
       const missed = await buildMissedGroupContext({
         chatId: ctx.chatId,
         accountId,
         botOpenId,
-        botNameMap: globalBotNames,
+        botNameMap: accountNameMap,
       });
       if (missed.contextText) {
         combinedBody = `${missed.contextText}\n\n${combinedBody}`;
