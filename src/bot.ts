@@ -36,18 +36,27 @@ import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
 import { botNames, botOpenIds } from "./monitor.state.js";
 
-function buildTeammatesContext(excludeAccountId: string, log: (msg: string) => void): string {
+function buildTeammatesContext(
+  excludeAccountId: string,
+  accountsCfg: Record<string, unknown> | undefined,
+  log: (msg: string) => void,
+): string {
   const teammates: Array<{ name: string; openId: string }> = [];
 
-  log(`buildTeammatesContext: botOpenIds size=${botOpenIds.size}, botNames size=${botNames.size}`);
-  for (const [id, oid] of botOpenIds.entries()) {
-    log(`  botOpenIds: ${id} -> ${oid}, name: ${botNames.get(id)}`);
-  }
+  log(`buildTeammatesContext: botOpenIds size=${botOpenIds.size}`);
 
   for (const [accountId, openId] of botOpenIds.entries()) {
     if (accountId === excludeAccountId) continue;
     if (!openId) continue;
-    const name = botNames.get(accountId);
+
+    let name: string | undefined;
+    if (accountsCfg && typeof accountsCfg === "object") {
+      const acfg = accountsCfg[accountId] as Record<string, unknown> | undefined;
+      name = acfg?.name as string | undefined;
+    }
+    if (!name) {
+      name = botNames.get(accountId);
+    }
     if (name) {
       teammates.push({ name, openId });
     }
@@ -1392,7 +1401,7 @@ export async function handleFeishuMessage(params: {
         );
       }
 
-      const teammatesInfo = buildTeammatesContext(accountId, log);
+      const teammatesInfo = buildTeammatesContext(accountId, accountsCfg as Record<string, unknown> | undefined, log);
       if (teammatesInfo) {
         combinedBody = `${teammatesInfo}\n${combinedBody}`;
         log(`feishu[${account.accountId}]: prepended teammates context`);
