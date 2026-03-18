@@ -1569,6 +1569,21 @@ export async function handleFeishuMessage(params: {
       log(
         `feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${counts.final})`,
       );
+
+      // Record bot no-reply event to chat history for completeness
+      if (isGroup && counts.final === 0) {
+        appendChatHistory({
+          messageId: `noreply_${ctx.messageId}`,
+          timestamp: new Date().toISOString(),
+          content: "[no reply]",
+          senderId: account.accountId,
+          senderName: account.name,
+          senderType: "bot",
+          chatId: ctx.chatId,
+          chatType: ctx.chatType,
+          contentType: "no_reply",
+        }).catch(() => {});
+      }
     }
   } catch (err) {
     error(`feishu[${account.accountId}]: failed to dispatch message: ${String(err)}`);
