@@ -1403,6 +1403,7 @@ export async function handleFeishuMessage(params: {
 
       const teammatesInfo = buildTeammatesContext(accountId, accountsCfg as Record<string, unknown> | undefined, log);
       if (teammatesInfo) {
+        log(`feishu[${account.accountId}]: teammates context content:\n${teammatesInfo}`);
         combinedBody = `${teammatesInfo}\n${combinedBody}`;
         log(`feishu[${account.accountId}]: prepended teammates context`);
       }
