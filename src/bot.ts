@@ -1396,14 +1396,10 @@ export async function handleFeishuMessage(params: {
       });
       if (missed.contextText) {
         combinedBody = `${missed.contextText}\n\n${combinedBody}`;
-        log(
-          `feishu[${account.accountId}]: prepended ${missed.entries.length} missed history entries:\n${combinedBody}`,
-        );
       }
 
       const teammatesInfo = buildTeammatesContext(accountId, accountsCfg as Record<string, unknown> | undefined, log);
       if (teammatesInfo) {
-        log(`feishu[${account.accountId}]: teammates context content:\n${teammatesInfo}`);
         combinedBody = `${teammatesInfo}\n${combinedBody}`;
         log(`feishu[${account.accountId}]: prepended teammates context`);
       }
@@ -1418,6 +1414,9 @@ export async function handleFeishuMessage(params: {
           }))
         : undefined;
 
+    log(
+        `feishu[${account.accountId}]: combinedBody:\n${combinedBody}`,
+    );
     // --- Shared context builder for dispatch ---
     const buildCtxPayloadForAgent = (
       agentSessionKey: string,
@@ -1426,7 +1425,7 @@ export async function handleFeishuMessage(params: {
     ) =>
       core.channel.reply.finalizeInboundContext({
         Body: combinedBody,
-        BodyForAgent: messageBody,
+        BodyForAgent: combinedBody,
         InboundHistory: inboundHistory,
         ReplyToId: ctx.parentId,
         RootMessageId: ctx.rootId,
