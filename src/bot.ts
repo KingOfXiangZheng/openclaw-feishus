@@ -98,9 +98,6 @@ function buildTeammatesContext(
   const lines = [
     "[System: 群内其他 AI 队友,请**严格**按照下面@mention规则联系队友,否则队友无法收到]",
     teammateList,
-    "⚠️ 注意：",
-    "1. **若已有他人对问题做出了回答，你可以忽略**",
-    "2. 避免礼貌性/社交性的 @（如打招呼、确认收到），这会导致无限循环",
     "[/System: 群内其他 AI 队友]",
     "",
   ];
@@ -1567,7 +1564,7 @@ export async function handleFeishuMessage(params: {
         if (systemIdx !== -1) {
           const userPart = combinedBody.slice(0, systemIdx);
           const systemPart = combinedBody.slice(systemIdx);
-          combinedBody = `${missed.contextText}\n\n[${currentTag}]\n${userPart}\n[/当前消息]${systemPart}`;
+          combinedBody = `${missed.contextText}\n\n[${currentTag}]\n[注意**若已有他人对问题做出了回答，你可以忽略**]\n${userPart}\n[/当前消息]${systemPart}`;
         } else {
           combinedBody = `${missed.contextText}\n\n[${currentTag}]\n${combinedBody}\n[/当前消息]`;
         }
@@ -1588,9 +1585,9 @@ export async function handleFeishuMessage(params: {
           }))
         : undefined;
 
-    // log(
-    //     `feishu[${logTag}]: combinedBody:\n${combinedBody}`,
-    // );
+    log(
+        `feishu[${logTag}]: combinedBody:\n${combinedBody}`,
+    );
     // --- Shared context builder for dispatch ---
     const buildCtxPayloadForAgent = (
       agentSessionKey: string,
