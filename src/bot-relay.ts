@@ -11,16 +11,16 @@ import { botOpenIds, botNames } from "./monitor.state.js";
 import { getGlobalGroupQueue } from "./monitor.account.js";
 
 /**
- * Extract all <at user_id="ou_xxx"> open IDs from a text string.
+ * Extract all <at user_id="ou_xxx">Name</at> pairs from a text string.
  */
-function extractMentionedOpenIds(text: string): string[] {
-  const ids: string[] = [];
-  const re = /<at\s+user_id="([^"]+)">/gi;
+function extractMentionedBots(text: string): Array<{ openId: string; name: string }> {
+  const bots: Array<{ openId: string; name: string }> = [];
+  const re = /<at\s+user_id="([^"]+)">([^<]*)<\/at>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
-    if (m[1]) ids.push(m[1]);
+    if (m[1] && m[2]) bots.push({ openId: m[1], name: m[2].trim() });
   }
-  return ids;
+  return bots;
 }
 
 /**
@@ -39,26 +39,59 @@ export function relayBotMentions(params: {
   const { chatId, senderAccountId, text, messageId, cfg, runtime, chatHistories } = params;
   const log = runtime?.log ?? console.log;
 
-  const mentionedOpenIds = extractMentionedOpenIds(text);
-  if (mentionedOpenIds.length === 0) return;
+  const mentionedBots = extractMentionedBots(text);
+  if (mentionedBots.length === 0) return;
 
-  // Build reverse map: openId → accountId
+  // Build name → accountId maps for matching.
+  // open_ids are app-scoped (each Feishu app sees different open_ids for the
+  // same entity), so we primarily match by display name.
+  // We collect both the runtime botNames and config-level names for robustness.
+  const nameToAccount = new Map<string, string>();
+  const allBotNames = new Map<string, string[]>(); // accountId → [name variants]
+  for (const [accountId, name] of botNames.entries()) {
+    if (name) {
+      nameToAccount.set(name.toLowerCase(), accountId);
+      const variants = allBotNames.get(accountId) ?? [];
+      variants.push(name.toLowerCase());
+      allBotNames.set(accountId, variants);
+    }
+  }
+
+  // Also try open_id reverse map as fallback
   const openIdToAccount = new Map<string, string>();
   for (const [accountId, openId] of botOpenIds.entries()) {
     if (openId) openIdToAccount.set(openId, accountId);
   }
 
-  // Find which mentioned openIds belong to our bots (excluding the sender)
+  const resolveAccountByMention = (mentioned: { openId: string; name: string }): string | undefined => {
+    const mentionName = mentioned.name.toLowerCase();
+    // 1. Exact name match
+    const exact = nameToAccount.get(mentionName);
+    if (exact) return exact;
+    // 2. Contains match: mention name contains bot name or vice versa
+    for (const [accountId, variants] of allBotNames.entries()) {
+      for (const variant of variants) {
+        if (mentionName.includes(variant) || variant.includes(mentionName)) {
+          return accountId;
+        }
+      }
+    }
+    // 3. open_id fallback (works when sender and target share the same app)
+    return openIdToAccount.get(mentioned.openId);
+  };
+
+  // Find which mentioned names belong to our bots (excluding the sender)
   const senderOpenId = botOpenIds.get(senderAccountId);
   const targetAccounts: Array<{ accountId: string; openId: string }> = [];
 
-  for (const openId of mentionedOpenIds) {
-    const targetAccountId = openIdToAccount.get(openId);
+  for (const mentioned of mentionedBots) {
+    const targetAccountId = resolveAccountByMention(mentioned);
     if (!targetAccountId) continue;
     if (targetAccountId === senderAccountId) continue;
     // Avoid duplicates
     if (targetAccounts.some((t) => t.accountId === targetAccountId)) continue;
-    targetAccounts.push({ accountId: targetAccountId, openId });
+    const targetOwnOpenId = botOpenIds.get(targetAccountId) ?? mentioned.openId;
+    targetAccounts.push({ accountId: targetAccountId, openId: targetOwnOpenId });
   }
 
   if (targetAccounts.length === 0) return;
