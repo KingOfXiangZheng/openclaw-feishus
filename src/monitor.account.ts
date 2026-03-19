@@ -76,13 +76,14 @@ function getGlobalGroupQueue(
           const seenMentionKeys = new Set<string>();
 
           for (const evt of item.events) {
+            let text = "";
             try {
               const parsed = JSON.parse(evt.event.message.content);
-              if (parsed.text) texts.push(parsed.text);
+              text = parsed.text ?? evt.event.message.content;
             } catch {
-              texts.push(evt.event.message.content);
+              text = evt.event.message.content;
             }
-            // Collect unique mentions
+            texts.push(text);
             for (const m of evt.event.message.mentions ?? []) {
               if (!seenMentionKeys.has(m.key)) {
                 seenMentionKeys.add(m.key);
@@ -111,6 +112,7 @@ function getGlobalGroupQueue(
             chatHistories,
             accountId,
             processingClaimHeld: true,
+            mergedEvents: item.events.map((e) => e.event),
           });
         }
       },

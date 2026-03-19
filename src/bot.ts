@@ -948,6 +948,8 @@ export async function handleFeishuMessage(params: {
   chatHistories?: Map<string, HistoryEntry[]>;
   accountId?: string;
   processingClaimHeld?: boolean;
+  /** When multiple events were merged in the queue, all original events are passed here. */
+  mergedEvents?: FeishuMessageEvent[];
 }): Promise<void> {
   const {
     cfg,
@@ -959,6 +961,7 @@ export async function handleFeishuMessage(params: {
     accountId,
     processingClaimHeld = false,
   } = params;
+  const mergedEvents = params.mergedEvents;
 
   // Resolve account with merged config
   const account = resolveFeishuAccount({ cfg, accountId });
@@ -1375,14 +1378,31 @@ export async function handleFeishuMessage(params: {
     // For DMs, keep the original envelope format.
     let body: string;
     if (isGroup) {
-      const ts = new Date().toISOString();
-      let userMsg = ctx.content;
-      if (quotedContent) {
-        userMsg = `[Replying to: "${quotedContent}"]\n\n${ctx.content}`;
-      }
       const lines: string[] = [];
-      lines.push(`[${ts}] [message_id: ${ctx.messageId}]`);
-      lines.push(`${senderLabel}[user]: ${userMsg}`);
+
+      if (mergedEvents && mergedEvents.length > 1) {
+        // Multiple messages merged — format each with its own timestamp
+        for (let i = 0; i < mergedEvents.length; i++) {
+          const me = mergedEvents[i];
+          const meTs = me.message.create_time
+            ? new Date(parseInt(me.message.create_time, 10)).toISOString()
+            : new Date().toISOString();
+          const meParsed = parseFeishuMessageEvent(me, botOpenId, botName);
+          const meContent = meParsed.content;
+          lines.push(`消息${i + 1}: [${meTs}] [message_id: ${me.message.message_id}]`);
+          lines.push(`${senderLabel}[user]: ${meContent}`);
+        }
+      } else {
+        // Single message
+        const ts = new Date().toISOString();
+        let userMsg = ctx.content;
+        if (quotedContent) {
+          userMsg = `[Replying to: "${quotedContent}"]\n\n${ctx.content}`;
+        }
+        lines.push(`[${ts}] [message_id: ${ctx.messageId}]`);
+        lines.push(`${senderLabel}[user]: ${userMsg}`);
+      }
+
       // Append System hints
       if (ctx.hasAnyMention) {
         lines.push("");
@@ -1458,14 +1478,17 @@ export async function handleFeishuMessage(params: {
       const teammatesInfo = buildTeammatesContext(ctx.chatId, accountId, accountsCfg as Record<string, unknown> | undefined, log);
 
       if (isGroup && missed.contextText) {
-        // Wrap only the user message part in [当前消息] tags, keeping [System:] hints outside.
+        // Use plural hint when the current message contains merged events
+        const isMerged = ctx.content.includes("\n[") && /消息\d+:/.test(ctx.content);
+        const currentTag = isMerged ? "当前消息 - 请回复这些消息" : "当前消息 - 请回复此消息";
+        // Wrap only the user message part in tags, keeping [System:] hints outside.
         const systemIdx = combinedBody.indexOf("\n\n[System:");
         if (systemIdx !== -1) {
           const userPart = combinedBody.slice(0, systemIdx);
           const systemPart = combinedBody.slice(systemIdx);
-          combinedBody = `${missed.contextText}\n\n[当前消息 - 请回复此消息]\n${userPart}\n[/当前消息]${systemPart}`;
+          combinedBody = `${missed.contextText}\n\n[${currentTag}]\n${userPart}\n[/当前消息]${systemPart}`;
         } else {
-          combinedBody = `${missed.contextText}\n\n[当前消息 - 请回复此消息]\n${combinedBody}\n[/当前消息]`;
+          combinedBody = `${missed.contextText}\n\n[${currentTag}]\n${combinedBody}\n[/当前消息]`;
         }
       }
 
