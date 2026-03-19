@@ -959,6 +959,7 @@ export async function handleFeishuMessage(params: {
 
   const log = runtime?.log ?? console.log;
   const error = runtime?.error ?? console.error;
+  const logTag = account.name ?? account.accountId;
 
   const messageId = event.message.message_id;
   if (
@@ -1041,12 +1042,21 @@ export async function handleFeishuMessage(params: {
   // Persist chat history to disk (fire-and-forget, never block message processing)
   // Deduplicate: only record each message once across all bots
   if (isGroup && markMessageRecorded(ctx.messageId)) {
+    // Use content with ALL mentions preserved (don't strip the current bot's @)
+    // For merge_forward, ctx.content is already the expanded content — use as-is.
+    const historyContent =
+      event.message.message_type === "merge_forward"
+        ? ctx.content
+        : normalizeMentions(
+            parseMessageContent(event.message.content, event.message.message_type),
+            event.message.mentions,
+          );
     appendChatHistory({
       messageId: ctx.messageId,
       timestamp: new Date(
         event.message.create_time ? parseInt(event.message.create_time, 10) : Date.now(),
       ).toISOString(),
-      content: ctx.content,
+      content: historyContent,
       senderId: ctx.senderOpenId,
       senderName: ctx.senderName,
       senderType: event.sender.sender_type === "app" ? "bot" : "human",
@@ -1054,7 +1064,7 @@ export async function handleFeishuMessage(params: {
       chatType: ctx.chatType,
       contentType: ctx.contentType,
     }).catch((err) => {
-      log(`feishu[${account.accountId}]: failed to persist chat history: ${String(err)}`);
+      log(`feishu[${logTag}]: failed to persist chat history: ${String(err)}`);
     });
   }
 
