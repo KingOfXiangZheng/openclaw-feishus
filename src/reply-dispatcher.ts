@@ -151,6 +151,12 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
   let streamingStartPromise: Promise<void> | null = null;
   type StreamTextUpdateMode = "snapshot" | "delta";
 
+  // Relay-wait: resolves after closeStreaming (and thus relayBotMentions) completes.
+  // handleFeishuMessage awaits this so the queue consumer doesn't advance
+  // before relay events have been enqueued.
+  let resolveRelayDone: (() => void) | null = null;
+  const relayDonePromise = new Promise<void>((r) => { resolveRelayDone = r; });
+
   const queueStreamingUpdate = (
     nextText: string,
     options?: {
@@ -251,6 +257,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
     streamingStartPromise = null;
     streamText = "";
     lastPartial = "";
+    resolveRelayDone?.();
   };
 
   const sendChunkedTextReply = async (params: {
@@ -392,13 +399,16 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
           `feishu[${account.accountId}] ${info.kind} reply failed: ${String(error)}`,
         );
         await closeStreaming();
+        resolveRelayDone?.();
         typingCallbacks.onIdle?.();
       },
       onIdle: async () => {
         await closeStreaming();
+        resolveRelayDone?.();
         typingCallbacks.onIdle?.();
       },
       onCleanup: () => {
+        resolveRelayDone?.();
         typingCallbacks.onCleanup?.();
       },
     });
@@ -422,5 +432,8 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
         : undefined,
     },
     markDispatchIdle,
+    /** Resolves after closeStreaming + relayBotMentions complete. Await this
+     *  before releasing the queue slot so relay events can merge into pending items. */
+    waitForRelay: relayDonePromise,
   };
 }

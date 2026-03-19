@@ -1686,7 +1686,7 @@ export async function handleFeishuMessage(params: {
 
         if (agentId === activeAgentId) {
           // Active agent: real Feishu dispatcher (responds on Feishu)
-          const { dispatcher, replyOptions, markDispatchIdle } = createFeishuReplyDispatcher({
+          const { dispatcher, replyOptions, markDispatchIdle, waitForRelay } = createFeishuReplyDispatcher({
             cfg,
             agentId,
             runtime: runtime as RuntimeEnv,
@@ -1715,6 +1715,7 @@ export async function handleFeishuMessage(params: {
                 replyOptions,
               }),
           });
+          await waitForRelay;
         } else {
           // Observer agent: no-op dispatcher (session entry + inference, no Feishu reply).
           // Strip CommandAuthorized so slash commands (e.g. /reset) don't silently
@@ -1789,7 +1790,7 @@ export async function handleFeishuMessage(params: {
         ctx.mentionedBot,
       );
 
-      const { dispatcher, replyOptions, markDispatchIdle } = createFeishuReplyDispatcher({
+      const { dispatcher, replyOptions, markDispatchIdle, waitForRelay } = createFeishuReplyDispatcher({
         cfg,
         agentId: route.agentId,
         runtime: runtime as RuntimeEnv,
@@ -1818,6 +1819,11 @@ export async function handleFeishuMessage(params: {
             replyOptions,
           }),
       });
+
+      // Wait for relay (closeStreaming → relayBotMentions) to finish before
+      // returning, so the queue consumer doesn't advance to the next item
+      // before relay events have been enqueued and merged.
+      await waitForRelay;
 
       if (isGroup && historyKey && chatHistories) {
         clearHistoryEntriesIfEnabled({
