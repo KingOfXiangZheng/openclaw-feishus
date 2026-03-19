@@ -35,6 +35,7 @@ import type { DynamicAgentCreationConfig } from "./types.js";
 import { appendChatHistory } from "./chat-history-logger.js";
 import { buildMissedGroupContext, advanceCursorToNow } from "./group-context-tracker.js";
 import { botNames, botOpenIds } from "./monitor.state.js";
+import { getBotsInGroup } from "./group-bot-roster.js";
 
 const recordedMessageIds = new Set<string>();
 const MAX_RECORDED_IDS = 1000;
@@ -52,16 +53,19 @@ function markMessageRecorded(messageId: string): boolean {
 }
 
 function buildTeammatesContext(
+  chatId: string,
   excludeAccountId: string,
   accountsCfg: Record<string, unknown> | undefined,
   log: (msg: string) => void,
 ): string {
   const teammates: Array<{ name: string; openId: string }> = [];
 
-  log(`buildTeammatesContext: botOpenIds size=${botOpenIds.size}`);
+  const groupBotIds = getBotsInGroup(chatId);
+  log(`buildTeammatesContext: group ${chatId} has ${groupBotIds.length} bots in roster`);
 
-  for (const [accountId, openId] of botOpenIds.entries()) {
+  for (const accountId of groupBotIds) {
     if (accountId === excludeAccountId) continue;
+    const openId = botOpenIds.get(accountId);
     if (!openId) continue;
 
     let name: string | undefined;
@@ -1411,7 +1415,7 @@ export async function handleFeishuMessage(params: {
         botNameMap: accountNameMap,
       });
 
-      const teammatesInfo = buildTeammatesContext(accountId, accountsCfg as Record<string, unknown> | undefined, log);
+      const teammatesInfo = buildTeammatesContext(ctx.chatId, accountId, accountsCfg as Record<string, unknown> | undefined, log);
 
       if (isGroup && missed.contextText) {
         combinedBody = `${missed.contextText}\n\n${combinedBody}`;
