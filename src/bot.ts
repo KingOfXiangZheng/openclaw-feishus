@@ -1027,15 +1027,24 @@ export async function handleFeishuMessage(params: {
   // instead of calling the Feishu API (cross-app open_id lookup fails).
   let permissionErrorForAgent: PermissionError | undefined;
   if (event.sender.sender_type === "app") {
-    // Bot sender — resolve display name from botNames.
-    // For relay events, user_id holds the sender's accountId (set by bot-relay.ts)
-    // which gives a direct lookup. Fall back to open_id reverse lookup for
-    // non-relay bot events (e.g. card actions).
+    // Bot sender — resolve display name.
+    // For relay events, user_id holds the sender's accountId (set by bot-relay.ts).
+    // Try multiple sources: config accounts name → botNames → open_id reverse lookup.
     const senderAccountIdFromEvent = event.sender.sender_id.user_id?.trim();
     let resolvedBotName: string | undefined;
+    // 1. Config accounts name (most reliable, user-defined)
     if (senderAccountIdFromEvent) {
+      const accountsCfg = (cfg.channels?.feishu as Record<string, unknown>)?.accounts;
+      if (accountsCfg && typeof accountsCfg === "object") {
+        const acfg = (accountsCfg as Record<string, unknown>)[senderAccountIdFromEvent] as Record<string, unknown> | undefined;
+        resolvedBotName = acfg?.name as string | undefined;
+      }
+    }
+    // 2. Runtime botNames map
+    if (!resolvedBotName && senderAccountIdFromEvent) {
       resolvedBotName = botNames.get(senderAccountIdFromEvent);
     }
+    // 3. Reverse lookup by open_id
     if (!resolvedBotName) {
       const senderOid = event.sender.sender_id.open_id?.trim();
       if (senderOid) {
@@ -1412,7 +1421,7 @@ export async function handleFeishuMessage(params: {
       const lines: string[] = [];
 
       if (mergedEvents && mergedEvents.length > 1) {
-        // Multiple messages merged — format each with its own timestamp
+        // Multiple messages merged — format each with its own timestamp and sender
         for (let i = 0; i < mergedEvents.length; i++) {
           const me = mergedEvents[i];
           const meTs = me.message.create_time
@@ -1421,8 +1430,26 @@ export async function handleFeishuMessage(params: {
           const meParsed = parseFeishuMessageEvent(me, botOpenId, botName);
           const meContent = meParsed.content;
           const meTag = me.sender.sender_type === "app" ? "[bot]" : "[user]";
-          lines.push(`消息${i + 1}: [${meTs}] [message_id: ${me.message.message_id}]`);
-          lines.push(`${senderLabel}${meTag}: ${meContent}`);
+          const meIsRelay = me.message.message_id.startsWith("relay_");
+
+          // Resolve per-message sender name
+          let meSenderName: string | undefined;
+          if (me.sender.sender_type === "app") {
+            const meAccountId = me.sender.sender_id.user_id?.trim();
+            if (meAccountId) {
+              const accountsCfg = (cfg.channels?.feishu as Record<string, unknown>)?.accounts;
+              if (accountsCfg && typeof accountsCfg === "object") {
+                const acfg = (accountsCfg as Record<string, unknown>)[meAccountId] as Record<string, unknown> | undefined;
+                meSenderName = acfg?.name as string | undefined;
+              }
+              if (!meSenderName) meSenderName = botNames.get(meAccountId);
+            }
+          }
+          if (!meSenderName) meSenderName = meParsed.senderName ?? meParsed.senderOpenId;
+          // Use original Feishu message ID for relay events
+          const meDisplayId = meIsRelay && me.message.parent_id ? me.message.parent_id : me.message.message_id;
+          lines.push(`消息${i + 1}: [${meTs}] [message_id: ${meDisplayId}]`);
+          lines.push(`${meSenderName}${meTag}: ${meContent}`);
         }
       } else {
         // Single message

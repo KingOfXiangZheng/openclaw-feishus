@@ -218,13 +218,14 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
       if (mentionTargets?.length) {
         text = buildMentionedCardContent(mentionTargets, text);
       }
+      const streamingMessageId = streaming.getMessageId();
       await streaming.close(text);
 
       // Log streaming bot reply to group chat history
       if (chatId) {
         const streamSenderName = accountId ? (botNames.get(accountId) ?? accountId) : "bot";
         appendChatHistory({
-          messageId: `streaming_${Date.now()}`,
+          messageId: streamingMessageId ?? `streaming_${Date.now()}`,
           timestamp: new Date().toISOString(),
           content: text,
           senderId: accountId ?? "bot",
@@ -240,6 +241,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
           chatId,
           senderAccountId: accountId ?? "bot",
           text,
+          messageId: streamingMessageId,
           cfg,
           runtime: params.runtime,
         });
