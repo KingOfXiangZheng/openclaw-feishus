@@ -1058,6 +1058,15 @@ export async function handleFeishuMessage(params: {
     }
     if (resolvedBotName) {
       ctx = { ...ctx, senderName: resolvedBotName };
+    } else if (feishuCfg?.resolveSenderNames ?? true) {
+      // Fallback: for native Feishu bot events (not relay), the open_id is
+      // app-scoped and won't match botOpenIds. Try the contact API.
+      const senderResult = await resolveFeishuSenderName({
+        account,
+        senderId: ctx.senderOpenId,
+        log,
+      });
+      if (senderResult.name) ctx = { ...ctx, senderName: senderResult.name };
     }
   } else if (feishuCfg?.resolveSenderNames ?? true) {
     const senderResult = await resolveFeishuSenderName({
