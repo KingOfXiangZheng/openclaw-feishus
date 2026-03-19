@@ -356,7 +356,6 @@ function registerEventHandlers(
       // in the queue, the new message merges into it instead of occupying
       // a separate slot (so other bots aren't blocked).
       const botName = botNames.get(accountId) ?? accountId;
-      log(`feishu[${botName}]: enqueue to group queue (chatId=${chatId}, mergeKey=${accountId})`);
       groupQueue.enqueue(chatId, { event, accountId, cfg, runtime, chatHistories }, accountId);
     } else {
       // DMs are processed directly (no queue needed)

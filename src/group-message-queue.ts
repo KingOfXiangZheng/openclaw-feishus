@@ -59,7 +59,7 @@ export class GroupMessageQueue<T> {
       state = { queue: [], consuming: false, pendingByKey: new Map() };
       this.groups.set(chatId, state);
     }
-
+    this.opts.log?.(`enqueue to group queue (chatId=${chatId}, mergeKey=${mergeKey})`);
     // Try to merge into an existing pending queue item
     if (mergeKey) {
       const existing = state.pendingByKey.get(mergeKey);
