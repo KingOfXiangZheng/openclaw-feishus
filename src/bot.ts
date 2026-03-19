@@ -1585,9 +1585,9 @@ export async function handleFeishuMessage(params: {
           }))
         : undefined;
 
-    log(
-        `feishu[${logTag}]: combinedBody:\n${combinedBody}`,
-    );
+    // log(
+    //     `feishu[${logTag}]: combinedBody:\n${combinedBody}`,
+    // );
     // --- Shared context builder for dispatch ---
     const buildCtxPayloadForAgent = (
       agentSessionKey: string,
