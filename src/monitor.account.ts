@@ -52,17 +52,19 @@ function getGlobalGroupQueue(
   if (!globalGroupQueue) {
     globalGroupQueue = new GroupMessageQueue<GroupQueueItem>({
       consume: async (item) => {
-        const { event, accountId, cfg, runtime, chatHistories } = item.event;
-        await handleFeishuMessage({
-          cfg,
-          event,
-          botOpenId: botOpenIds.get(accountId),
-          botName: botNames.get(accountId),
-          runtime,
-          chatHistories,
-          accountId,
-          processingClaimHeld: true,
-        });
+        for (const evt of item.events) {
+          const { event, accountId, cfg, runtime, chatHistories } = evt;
+          await handleFeishuMessage({
+            cfg,
+            event,
+            botOpenId: botOpenIds.get(accountId),
+            botName: botNames.get(accountId),
+            runtime,
+            chatHistories,
+            accountId,
+            processingClaimHeld: true,
+          });
+        }
       },
       onError: (chatId, err) => {
         error(`feishu: group queue consumer error for ${chatId}: ${String(err)}`);
@@ -289,8 +291,11 @@ function registerEventHandlers(
     if (isGroup) {
       // Track this bot as present in the group
       registerBotInGroup(chatId, accountId);
-      // Group messages go through the shared queue with account context
-      groupQueue.enqueue(chatId, { event, accountId, cfg, runtime, chatHistories });
+      // Group messages go through the shared queue with account context.
+      // Use accountId as merge key: if this bot already has a pending item
+      // in the queue, the new message merges into it instead of occupying
+      // a separate slot (so other bots aren't blocked).
+      groupQueue.enqueue(chatId, { event, accountId, cfg, runtime, chatHistories }, accountId);
     } else {
       // DMs are processed directly (no queue needed)
       await handleFeishuMessage({
