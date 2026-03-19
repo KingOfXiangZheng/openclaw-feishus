@@ -23,6 +23,7 @@ import { fetchBotIdentityForMonitor } from "./monitor.startup.js";
 import { botNames, botOpenIds } from "./monitor.state.js";
 import { monitorWebhook, monitorWebSocket } from "./monitor.transport.js";
 import { GroupMessageQueue } from "./group-message-queue.js";
+import { registerBotInGroup } from "./group-bot-roster.js";
 import { getFeishuRuntime } from "./runtime.js";
 import { getMessageFeishu } from "./send.js";
 import type { FeishuChatType, ResolvedFeishuAccount } from "./types.js";
@@ -286,6 +287,8 @@ function registerEventHandlers(
     const chatId = event.message.chat_id?.trim() || "unknown";
     const isGroup = event.message.chat_type === "group";
     if (isGroup) {
+      // Track this bot as present in the group
+      registerBotInGroup(chatId, accountId);
       // Group messages go through the shared queue with account context
       groupQueue.enqueue(chatId, { event, accountId, cfg, runtime, chatHistories });
     } else {
@@ -448,6 +451,7 @@ function registerEventHandlers(
     "im.chat.member.bot.added_v1": async (data) => {
       try {
         const event = data as unknown as FeishuBotAddedEvent;
+        registerBotInGroup(event.chat_id, accountId);
         log(`feishu[${accountId}]: bot added to chat ${event.chat_id}`);
       } catch (err) {
         error(`feishu[${accountId}]: error handling bot added event: ${String(err)}`);
