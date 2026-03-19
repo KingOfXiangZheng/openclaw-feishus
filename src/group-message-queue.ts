@@ -31,8 +31,11 @@ export type GroupMessageQueueOptions<T> = {
 type GroupState<T> = {
   queue: QueuedMessage<T>[];
   consuming: boolean;
-  /** Map mergeKey → index in queue for fast lookup. */
-  mergeIndex: Map<string, number>;
+  /**
+   * Direct reference to the last pending QueuedMessage for each mergeKey.
+   * This avoids index-based tracking which breaks on shift().
+   */
+  pendingByKey: Map<string, QueuedMessage<T>>;
 };
 
 export class GroupMessageQueue<T> {
@@ -46,37 +49,34 @@ export class GroupMessageQueue<T> {
   /**
    * Push a message into the group's queue. Starts the consumer if idle.
    *
-   * If mergeKey is provided and a pending item with the same key exists,
-   * the event is appended to that item's events array instead of creating
-   * a new queue entry.
+   * If mergeKey is provided and a pending item with the same key exists
+   * in the queue, the event is appended to that item's events array
+   * instead of creating a new queue entry.
    */
   enqueue(chatId: string, event: T, mergeKey?: string): void {
     let state = this.groups.get(chatId);
     if (!state) {
-      state = { queue: [], consuming: false, mergeIndex: new Map() };
+      state = { queue: [], consuming: false, pendingByKey: new Map() };
       this.groups.set(chatId, state);
     }
 
-    // Try to merge into an existing queue item
+    // Try to merge into an existing pending queue item
     if (mergeKey) {
-      const existingIdx = state.mergeIndex.get(mergeKey);
-      if (existingIdx !== undefined && existingIdx < state.queue.length) {
-        const existing = state.queue[existingIdx];
-        if (existing.mergeKey === mergeKey) {
-          existing.events.push(event);
-          this.opts.log?.(
-            `group-queue[${chatId}]: merged into existing slot (key=${mergeKey}, events=${existing.events.length})`,
-          );
-          return;
-        }
+      const existing = state.pendingByKey.get(mergeKey);
+      if (existing && state.queue.includes(existing)) {
+        existing.events.push(event);
+        this.opts.log?.(
+          `group-queue[${chatId}]: merged into existing slot (key=${mergeKey}, events=${existing.events.length})`,
+        );
+        return;
       }
     }
 
     // New queue entry
-    const idx = state.queue.length;
-    state.queue.push({ events: [event], enqueuedAt: Date.now(), mergeKey });
+    const item: QueuedMessage<T> = { events: [event], enqueuedAt: Date.now(), mergeKey };
+    state.queue.push(item);
     if (mergeKey) {
-      state.mergeIndex.set(mergeKey, idx);
+      state.pendingByKey.set(mergeKey, item);
     }
     this.opts.log?.(`group-queue[${chatId}]: enqueued (key=${mergeKey ?? "none"}, depth=${state.queue.length})`);
 
@@ -100,12 +100,9 @@ export class GroupMessageQueue<T> {
         seq++;
         const remaining = state.queue.length;
         const item = state.queue.shift()!;
-        // Remove merge index entry and shift remaining indices down
-        if (item.mergeKey) {
-          state.mergeIndex.delete(item.mergeKey);
-        }
-        for (const [key, idx] of state.mergeIndex) {
-          if (idx > 0) state.mergeIndex.set(key, idx - 1);
+        // Remove from pending map so new messages for this key create a fresh slot
+        if (item.mergeKey && state.pendingByKey.get(item.mergeKey) === item) {
+          state.pendingByKey.delete(item.mergeKey);
         }
         const waitMs = Date.now() - item.enqueuedAt;
         this.opts.log?.(
@@ -124,7 +121,6 @@ export class GroupMessageQueue<T> {
       }
       state.consuming = false;
       this.opts.log?.(`group-queue[${chatId}]: consumer idle, processed ${seq} message(s)`);
-      // Clean up empty groups to avoid memory leak
       if (state.queue.length === 0) {
         this.groups.delete(chatId);
       }
