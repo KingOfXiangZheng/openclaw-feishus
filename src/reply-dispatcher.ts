@@ -18,6 +18,7 @@ import { FeishuStreamingSession, mergeStreamingText } from "./streaming-card.js"
 import { resolveReceiveIdType } from "./targets.js";
 import { addTypingIndicator, removeTypingIndicator, type TypingIndicatorState } from "./typing.js";
 import { relayBotMentions } from "./bot-relay.js";
+import { botNames } from "./monitor.state.js";
 
 /** Detect if text contains markdown elements that benefit from card rendering */
 function shouldUseCard(text: string): boolean {
@@ -222,12 +223,13 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
 
       // Log streaming bot reply to group chat history
       if (chatId) {
+        const streamSenderName = accountId ? (botNames.get(accountId) ?? accountId) : "bot";
         appendChatHistory({
           messageId: `streaming_${Date.now()}`,
           timestamp: new Date().toISOString(),
           content: text,
           senderId: accountId ?? "bot",
-          senderName: accountId,
+          senderName: streamSenderName,
           senderType: "bot",
           chatId,
           chatType: "group",

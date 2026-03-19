@@ -78,7 +78,7 @@ export function relayBotMentions(params: {
         sender_type: "app",
       },
       message: {
-        message_id: messageId ?? `relay_${Date.now()}_${target.accountId}`,
+        message_id: `relay_${messageId ?? Date.now()}_${target.accountId}`,
         chat_id: chatId,
         chat_type: "group",
         message_type: "text",
@@ -102,7 +102,7 @@ export function relayBotMentions(params: {
         runtime,
         chatHistories: chatHistories ?? new Map(),
       },
-      target.accountId,
+      `relay_${target.accountId}`,
     );
   }
 }

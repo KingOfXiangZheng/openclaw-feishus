@@ -10,6 +10,7 @@ import { assertFeishuMessageApiSuccess, toFeishuSendResult } from "./send-result
 import { resolveFeishuSendTarget } from "./send-target.js";
 import type { FeishuChatType, FeishuMessageInfo, FeishuSendResult } from "./types.js";
 import { relayBotMentions } from "./bot-relay.js";
+import { botNames } from "./monitor.state.js";
 
 const WITHDRAWN_REPLY_ERROR_CODES = new Set([230011, 231003]);
 
@@ -347,12 +348,13 @@ export async function sendMessageFeishu(
 
   // Log bot reply to group chat history
   if (result.chatId && (to.startsWith("chat:") || to.startsWith("oc_"))) {
+    const senderDisplayName = accountId ? (botNames.get(accountId) ?? accountId) : "bot";
     appendChatHistory({
       messageId: result.messageId,
       timestamp: new Date().toISOString(),
       content: text ?? "",
       senderId: accountId ?? "bot",
-      senderName: accountId,
+      senderName: senderDisplayName,
       senderType: "bot",
       chatId: result.chatId,
       chatType: "group",
@@ -407,12 +409,13 @@ export async function sendCardFeishu(params: SendFeishuCardParams): Promise<Feis
         ?.filter((e) => e.tag === "markdown")
         .map((e) => e.content ?? "")
         .join("\n") ?? "[card]";
+    const cardSenderDisplayName = accountId ? (botNames.get(accountId) ?? accountId) : "bot";
     appendChatHistory({
       messageId: result.messageId,
       timestamp: new Date().toISOString(),
       content: cardText,
       senderId: accountId ?? "bot",
-      senderName: accountId,
+      senderName: cardSenderDisplayName,
       senderType: "bot",
       chatId: result.chatId,
       chatType: "group",
