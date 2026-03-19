@@ -1566,7 +1566,7 @@ export async function handleFeishuMessage(params: {
           const systemPart = combinedBody.slice(systemIdx);
           combinedBody = `${missed.contextText}\n\n[${currentTag}]\n[注意**若已有他人对问题做出了回答，你可以忽略**]\n${userPart}\n[/当前消息]${systemPart}`;
         } else {
-          combinedBody = `${missed.contextText}\n\n[${currentTag}]\n${combinedBody}\n[/当前消息]`;
+          combinedBody = `${missed.contextText}\n\n[${currentTag}]\n[注意**若已有他人对问题做出了回答，你可以忽略**]\n${combinedBody}\n[/当前消息]`;
         }
       }
 
