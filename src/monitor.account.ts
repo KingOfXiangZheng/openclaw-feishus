@@ -339,6 +339,16 @@ function registerEventHandlers(
     const chatId = event.message.chat_id?.trim() || "unknown";
     const isGroup = event.message.chat_type === "group";
     if (isGroup) {
+      // Skip Feishu-native delivery of messages sent by our own bots.
+      // When bot A replies and @-mentions bot B, the relay mechanism
+      // (bot-relay.ts) enqueues a synthetic event synchronously — before
+      // A's consume() returns — so it merges with B's pending queue item.
+      // The Feishu-native copy of the same message arrives later (after
+      // network round-trip) and would create a duplicate. Drop it here.
+      if (event.sender.sender_type === "app") {
+        log(`feishu[${accountId}]: skipping native delivery of bot message ${event.message.message_id} in ${chatId} (relay handles bot-to-bot)`);
+        return;
+      }
       // Track this bot as present in the group
       registerBotInGroup(chatId, accountId);
       // Group messages go through the shared queue with account context.
