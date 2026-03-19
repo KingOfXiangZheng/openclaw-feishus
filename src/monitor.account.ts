@@ -52,11 +52,59 @@ function getGlobalGroupQueue(
   if (!globalGroupQueue) {
     globalGroupQueue = new GroupMessageQueue<GroupQueueItem>({
       consume: async (item) => {
-        for (const evt of item.events) {
-          const { event, accountId, cfg, runtime, chatHistories } = evt;
+        if (item.events.length === 1) {
+          // Single event — process directly
+          const { event, accountId, cfg, runtime, chatHistories } = item.events[0];
           await handleFeishuMessage({
             cfg,
             event,
+            botOpenId: botOpenIds.get(accountId),
+            botName: botNames.get(accountId),
+            runtime,
+            chatHistories,
+            accountId,
+            processingClaimHeld: true,
+          });
+        } else {
+          // Multiple events merged — combine content into one call
+          const last = item.events[item.events.length - 1];
+          const { accountId, cfg, runtime, chatHistories } = last;
+
+          // Merge text content from all events
+          const texts: string[] = [];
+          const allMentions: NonNullable<FeishuMessageEvent["message"]["mentions"]> = [];
+          const seenMentionKeys = new Set<string>();
+
+          for (const evt of item.events) {
+            try {
+              const parsed = JSON.parse(evt.event.message.content);
+              if (parsed.text) texts.push(parsed.text);
+            } catch {
+              texts.push(evt.event.message.content);
+            }
+            // Collect unique mentions
+            for (const m of evt.event.message.mentions ?? []) {
+              if (!seenMentionKeys.has(m.key)) {
+                seenMentionKeys.add(m.key);
+                allMentions.push(m);
+              }
+            }
+          }
+
+          const mergedEvent: FeishuMessageEvent = {
+            ...last.event,
+            message: {
+              ...last.event.message,
+              message_type: "text",
+              content: JSON.stringify({ text: texts.join("\n") }),
+              mentions: allMentions.length > 0 ? allMentions : last.event.message.mentions,
+            },
+          };
+
+          log(`feishu: merged ${item.events.length} events for bot ${accountId}`);
+          await handleFeishuMessage({
+            cfg,
+            event: mergedEvent,
             botOpenId: botOpenIds.get(accountId),
             botName: botNames.get(accountId),
             runtime,
