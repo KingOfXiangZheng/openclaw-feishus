@@ -95,6 +95,7 @@ function buildTeammatesContext(
     teammateList,
     "⚠️ 重要规则：",
     "@mention 格式：<at user_id=\"openId\">名字</at>",
+    "[/System: 群内其他 AI 队友]"
   ];
 
   for (const bot of teammates) {
@@ -854,7 +855,12 @@ export function parseFeishuMessageEvent(
   // mentionedBot flag already captures whether the bot was addressed, so
   // keeping the mention tag in content only breaks command detection (#35994).
   // Non-bot mentions (e.g. mention-forward targets) are still normalized to <at> tags.
-  const content = normalizeMentions(rawContent, event.message.mentions, botOpenId);
+  //
+  // NOTE: We no longer strip the bot's own mention from content. The agent
+  // needs to see who was @-mentioned (including itself) for full context.
+  // Command probe already strips <at> tags independently via
+  // normalizeFeishuCommandProbeBody().
+  const content = normalizeMentions(rawContent, event.message.mentions);
   const senderOpenId = event.sender.sender_id.open_id?.trim();
   const senderUserId = event.sender.sender_id.user_id?.trim();
   const senderFallbackId = senderOpenId || senderUserId || "";
@@ -1042,21 +1048,12 @@ export async function handleFeishuMessage(params: {
   // Persist chat history to disk (fire-and-forget, never block message processing)
   // Deduplicate: only record each message once across all bots
   if (isGroup && markMessageRecorded(ctx.messageId)) {
-    // Use content with ALL mentions preserved (don't strip the current bot's @)
-    // For merge_forward, ctx.content is already the expanded content — use as-is.
-    const historyContent =
-      event.message.message_type === "merge_forward"
-        ? ctx.content
-        : normalizeMentions(
-            parseMessageContent(event.message.content, event.message.message_type),
-            event.message.mentions,
-          );
     appendChatHistory({
       messageId: ctx.messageId,
       timestamp: new Date(
         event.message.create_time ? parseInt(event.message.create_time, 10) : Date.now(),
       ).toISOString(),
-      content: historyContent,
+      content: ctx.content,
       senderId: ctx.senderOpenId,
       senderName: ctx.senderName,
       senderType: event.sender.sender_type === "app" ? "bot" : "human",
@@ -1428,7 +1425,7 @@ export async function handleFeishuMessage(params: {
       const teammatesInfo = buildTeammatesContext(ctx.chatId, accountId, accountsCfg as Record<string, unknown> | undefined, log);
 
       if (isGroup && missed.contextText) {
-        combinedBody = `${missed.contextText}\n\n${combinedBody}`;
+        combinedBody = `${missed.contextText}\n\n[当前消息 - 请回复此消息]\n${combinedBody}\n[/当前消息]`;
       }
 
       if (isGroup && teammatesInfo) {

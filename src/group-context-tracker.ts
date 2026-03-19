@@ -167,12 +167,13 @@ export async function buildMissedGroupContext(params: {
       name = botNameMap.get(e.senderId) ?? botNameMap.get(e.senderName ?? "") ?? name;
     }
     const tag = e.senderType === "bot" ? "[bot]" : "[user]";
-    return `${name}${tag}: ${e.content}`;
+    const ts = e.timestamp ? `[${e.timestamp}] ` : "";
+    return `${ts}${name}${tag}: ${e.content}`;
   });
 
   const contextText =
     lines.length > 0
-      ? `[群聊历史记录 (${lines.length}条未读消息)]\n${lines.join("\n")}\n[/群聊历史记录]`
+      ? `[群聊历史记录 (${lines.length}条未读消息, ${trimmed[0].timestamp} ~ ${trimmed[trimmed.length - 1].timestamp})]\n${lines.join("\n")}\n[/群聊历史记录]`
       : "";
 
   return { entries: trimmed, contextText };
