@@ -94,15 +94,16 @@ function buildTeammatesContext(
     "[System: 群内其他 AI 队友]",
     teammateList,
     "⚠️ 重要规则：",
-    "@mention 格式：<at user_id=\"openId\">名字</at>",
-    "[/System: 群内其他 AI 队友]"
+    "@mention 格式：<at user_id=\"openId\">名字</at>"
   ];
 
   for (const bot of teammates) {
     lines.push(`   - 若要联系${bot.name}请按照输出： <at user_id="${bot.openId}">${bot.name}</at>`);
   }
   lines.push("   ！！！请严格按照这种格式进行@mention,不要按照名字（例如@quinn）,否则对方无法收到消息！！！");
+  lines.push("[/System: 群内其他 AI 队友]");
   lines.push("");
+
 
   return lines.join("\n");
 }
@@ -1365,19 +1366,51 @@ export async function handleFeishuMessage(params: {
       permissionErrorForAgent,
       botOpenId,
     });
-    const envelopeFrom = isGroup ? `${ctx.chatId}:${ctx.senderOpenId}` : ctx.senderOpenId;
+    const senderLabel = ctx.senderName ?? ctx.senderOpenId;
     if (permissionErrorForAgent) {
-      // Keep the notice in a single dispatch to avoid duplicate replies (#27372).
       log(`feishu[${account.accountId}]: appending permission error notice to message body`);
     }
 
-    const body = core.channel.reply.formatAgentEnvelope({
-      channel: "Feishu",
-      from: envelopeFrom,
-      timestamp: new Date(),
-      envelope: envelopeOptions,
-      body: messageBody,
-    });
+    // For group messages, use a format consistent with missed group history.
+    // For DMs, keep the original envelope format.
+    let body: string;
+    if (isGroup) {
+      const ts = new Date().toISOString();
+      let userMsg = ctx.content;
+      if (quotedContent) {
+        userMsg = `[Replying to: "${quotedContent}"]\n\n${ctx.content}`;
+      }
+      const lines: string[] = [];
+      lines.push(`[${ts}] [message_id: ${ctx.messageId}]`);
+      lines.push(`${senderLabel}[user]: ${userMsg}`);
+      // Append System hints
+      if (ctx.hasAnyMention) {
+        lines.push("");
+        lines.push(`[System: The content may include mention tags in the form <at user_id="...">name</at>. Treat these as real mentions of Feishu entities (users or bots).]`);
+        if (botOpenId?.trim()) {
+          lines.push(`[System: If user_id is "${botOpenId.trim()}", that mention refers to you.]`);
+        }
+      }
+      if (ctx.mentionTargets && ctx.mentionTargets.length > 0) {
+        const targetNames = ctx.mentionTargets.map((t) => t.name).join(", ");
+        lines.push("");
+        lines.push(`[System: Your reply will automatically @mention: ${targetNames}. Do not write @xxx yourself.]`);
+      }
+      if (permissionErrorForAgent) {
+        const grantUrl = permissionErrorForAgent.grantUrl ?? "";
+        lines.push("");
+        lines.push(`[System: The bot encountered a Feishu API permission error. Permission grant URL: ${grantUrl}]`);
+      }
+      body = lines.join("\n");
+    } else {
+      body = core.channel.reply.formatAgentEnvelope({
+        channel: "Feishu",
+        from: senderLabel,
+        timestamp: new Date(),
+        envelope: envelopeOptions,
+        body: messageBody,
+      });
+    }
 
     let combinedBody = body;
     const historyKey = groupHistoryKey;
@@ -1425,7 +1458,15 @@ export async function handleFeishuMessage(params: {
       const teammatesInfo = buildTeammatesContext(ctx.chatId, accountId, accountsCfg as Record<string, unknown> | undefined, log);
 
       if (isGroup && missed.contextText) {
-        combinedBody = `${missed.contextText}\n\n[当前消息 - 请回复此消息]\n${combinedBody}\n[/当前消息]`;
+        // Wrap only the user message part in [当前消息] tags, keeping [System:] hints outside.
+        const systemIdx = combinedBody.indexOf("\n\n[System:");
+        if (systemIdx !== -1) {
+          const userPart = combinedBody.slice(0, systemIdx);
+          const systemPart = combinedBody.slice(systemIdx);
+          combinedBody = `${missed.contextText}\n\n[当前消息 - 请回复此消息]\n${userPart}\n[/当前消息]${systemPart}`;
+        } else {
+          combinedBody = `${missed.contextText}\n\n[当前消息 - 请回复此消息]\n${combinedBody}\n[/当前消息]`;
+        }
       }
 
       if (isGroup && teammatesInfo) {
