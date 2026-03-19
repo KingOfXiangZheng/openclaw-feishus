@@ -43,7 +43,7 @@ const MAX_RECORDED_IDS = 1000;
 // Track per-bot turn count in each group for teammates context throttling.
 // Key: `${chatId}:${accountId}`, Value: turn count since last teammates context.
 const groupBotTurnCount = new Map<string, number>();
-const TEAMMATES_CONTEXT_INTERVAL = 5;
+const TEAMMATES_CONTEXT_INTERVAL = 1;
 
 function markMessageRecorded(messageId: string): boolean {
   if (recordedMessageIds.has(messageId)) {
@@ -92,18 +92,14 @@ function buildTeammatesContext(
   }
 
   const teammateList = teammates
-    .map((bot) => `- ${bot.name}: <at user_id="${bot.openId}">${bot.name}</at>`)
+    .map((bot) => `- [${bot.name}]@mention规则: <at user_id="${bot.openId}">${bot.name}</at>`)
     .join("\n");
 
   const lines = [
-    "[System: 群内其他 AI 队友]",
+    "[System: 群内其他 AI 队友,请**严格**按照下面@mention规则联系队友,否则队友无法收到]",
     teammateList,
-    "",
-    "⚠️ @mention 规则：",
-    "1. 格式必须为 <at user_id=\"openId\">名字</at>，不要用 @名字",
-    "2. 仅在用户明确要求你联系某个队友、或任务确实需要其他队友参与时才 @",
-    "3. 不要回复其他 bot 的 @mention —— 如果是 bot 发来的消息 @了你，直接回复内容即可，不要再 @回去",
-    "4. 避免礼貌性/社交性的 @（如打招呼、确认收到），这会导致无限循环",
+    "⚠️ 注意：",
+    "1. 避免礼貌性/社交性的 @（如打招呼、确认收到），这会导致无限循环",
     "[/System: 群内其他 AI 队友]",
     "",
   ];
@@ -1553,10 +1549,13 @@ export async function handleFeishuMessage(params: {
       const teammatesInfo = buildTeammatesContext(ctx.chatId, accountId, accountsCfg as Record<string, unknown> | undefined, log);
 
       // Only include teammates context every N turns to save context window.
+      // Only count non-relay turns for teammates context throttling.
+      // Relay events shouldn't reset the interval since they're bot-to-bot.
       const turnKey = `${ctx.chatId}:${accountId}`;
-      const turnCount = (groupBotTurnCount.get(turnKey) ?? 0) + 1;
-      groupBotTurnCount.set(turnKey, turnCount);
-      const shouldIncludeTeammates = teammatesInfo && (turnCount === 1 || turnCount % TEAMMATES_CONTEXT_INTERVAL === 0);
+      const prevTurn = groupBotTurnCount.get(turnKey) ?? 0;
+      const turnCount = isRelayEvent ? prevTurn : prevTurn + 1;
+      if (!isRelayEvent) groupBotTurnCount.set(turnKey, turnCount);
+      const shouldIncludeTeammates = teammatesInfo && (turnCount <= 1 || turnCount % TEAMMATES_CONTEXT_INTERVAL === 0);
 
       if (isGroup && missed.contextText) {
         // Use plural hint when the current message contains merged events
