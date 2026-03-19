@@ -67,17 +67,27 @@ export function relayBotMentions(params: {
     const mentionName = mentioned.name.toLowerCase();
     // 1. Exact name match
     const exact = nameToAccount.get(mentionName);
-    if (exact) return exact;
+    if (exact) {
+      log(`feishu[relay]: matched "${mentioned.name}" → ${exact} (exact name)`);
+      return exact;
+    }
     // 2. Contains match: mention name contains bot name or vice versa
     for (const [accountId, variants] of allBotNames.entries()) {
       for (const variant of variants) {
         if (mentionName.includes(variant) || variant.includes(mentionName)) {
+          log(`feishu[relay]: matched "${mentioned.name}" → ${accountId} (contains: "${variant}")`);
           return accountId;
         }
       }
     }
     // 3. open_id fallback (works when sender and target share the same app)
-    return openIdToAccount.get(mentioned.openId);
+    const byOpenId = openIdToAccount.get(mentioned.openId);
+    if (byOpenId) {
+      log(`feishu[relay]: matched "${mentioned.name}" (${mentioned.openId}) → ${byOpenId} (open_id fallback)`);
+    } else {
+      log(`feishu[relay]: no match for "${mentioned.name}" (${mentioned.openId}), known names: ${[...nameToAccount.keys()].join(", ")}`);
+    }
+    return byOpenId;
   };
 
   // Find which mentioned names belong to our bots (excluding the sender)
