@@ -626,14 +626,22 @@ export async function monitorSingleAccount(params: MonitorSingleAccountParams): 
       ? { botOpenId: botOpenIdSource.botOpenId, botName: botOpenIdSource.botName }
       : await fetchBotIdentityForMonitor(account, { runtime, abortSignal });
   const botOpenId = botIdentity.botOpenId;
-  const botName = botIdentity.botName?.trim();
+  let botName = botIdentity.botName?.trim();
+  // Fallback: read name from config accounts if probe didn't return one
+  if (!botName) {
+    const accountsCfg = (cfg.channels?.feishu as Record<string, unknown>)?.accounts;
+    if (accountsCfg && typeof accountsCfg === "object") {
+      const acfg = (accountsCfg as Record<string, unknown>)[accountId] as Record<string, unknown> | undefined;
+      botName = (acfg?.name as string | undefined)?.trim();
+    }
+  }
   botOpenIds.set(accountId, botOpenId ?? "");
   if (botName) {
     botNames.set(accountId, botName);
   } else {
     botNames.delete(accountId);
   }
-  log(`feishu[${accountId}]: bot open_id resolved: ${botOpenId ?? "unknown"}`);
+  log(`feishu[${accountId}]: bot open_id resolved: ${botOpenId ?? "unknown"}, name: ${botName ?? "unknown"}`);
 
   const connectionMode = account.config.connectionMode ?? "websocket";
   if (connectionMode === "webhook" && !account.verificationToken?.trim()) {
