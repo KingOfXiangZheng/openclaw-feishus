@@ -42,6 +42,14 @@ export function relayBotMentions(params: {
   const mentionedBots = extractMentionedBots(text);
   if (mentionedBots.length === 0) return;
 
+  log(`feishu[relay]: botNames.size=${botNames.size}, botOpenIds.size=${botOpenIds.size}`);
+  for (const [id, name] of botNames.entries()) {
+    log(`feishu[relay]:   botNames: ${id} → "${name}"`);
+  }
+  for (const [id, openId] of botOpenIds.entries()) {
+    log(`feishu[relay]:   botOpenIds: ${id} → ${openId}`);
+  }
+
   // Build name → accountId maps for matching.
   // open_ids are app-scoped (each Feishu app sees different open_ids for the
   // same entity), so we primarily match by display name.
