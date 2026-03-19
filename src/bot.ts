@@ -92,7 +92,7 @@ function buildTeammatesContext(
   }
 
   const teammateList = teammates
-    .map((bot) => `- [${bot.name}]@mention规则: <at user_id="${bot.openId}">${bot.name}</at>`)
+    .map((bot) => `- [若要联系${bot.name}]发送@mention规则: <at user_id="${bot.openId}">${bot.name}</at>`)
     .join("\n");
 
   const lines = [
