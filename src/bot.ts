@@ -1023,8 +1023,22 @@ export async function handleFeishuMessage(params: {
 
   // Resolve sender display name (best-effort) so the agent can attribute messages correctly.
   // Optimization: skip if disabled to save API quota (Feishu free tier limit).
+  // For relay events (sender_type === "app"), resolve name from botNames directly
+  // instead of calling the Feishu API (cross-app open_id lookup fails).
   let permissionErrorForAgent: PermissionError | undefined;
-  if (feishuCfg?.resolveSenderNames ?? true) {
+  if (event.sender.sender_type === "app") {
+    // Bot sender — resolve from botNames map using open_id → accountId reverse lookup
+    const senderOid = event.sender.sender_id.open_id?.trim();
+    if (senderOid) {
+      for (const [aid, oid] of botOpenIds.entries()) {
+        if (oid === senderOid) {
+          const name = botNames.get(aid);
+          if (name) ctx = { ...ctx, senderName: name };
+          break;
+        }
+      }
+    }
+  } else if (feishuCfg?.resolveSenderNames ?? true) {
     const senderResult = await resolveFeishuSenderName({
       account,
       senderId: ctx.senderOpenId,
@@ -1379,6 +1393,7 @@ export async function handleFeishuMessage(params: {
     // For group messages, use a format consistent with missed group history.
     // For DMs, keep the original envelope format.
     let body: string;
+    const senderTag = event.sender.sender_type === "app" ? "[bot]" : "[user]";
     if (isGroup) {
       const lines: string[] = [];
 
@@ -1391,8 +1406,9 @@ export async function handleFeishuMessage(params: {
             : new Date().toISOString();
           const meParsed = parseFeishuMessageEvent(me, botOpenId, botName);
           const meContent = meParsed.content;
+          const meTag = me.sender.sender_type === "app" ? "[bot]" : "[user]";
           lines.push(`消息${i + 1}: [${meTs}] [message_id: ${me.message.message_id}]`);
-          lines.push(`${senderLabel}[user]: ${meContent}`);
+          lines.push(`${senderLabel}${meTag}: ${meContent}`);
         }
       } else {
         // Single message
@@ -1402,7 +1418,7 @@ export async function handleFeishuMessage(params: {
           userMsg = `[Replying to: "${quotedContent}"]\n\n${ctx.content}`;
         }
         lines.push(`[${ts}] [message_id: ${ctx.messageId}]`);
-        lines.push(`${senderLabel}[user]: ${userMsg}`);
+        lines.push(`${senderLabel}${senderTag}: ${userMsg}`);
       }
 
       // Append System hints
@@ -1568,6 +1584,10 @@ export async function handleFeishuMessage(params: {
       (groupConfig?.replyInThread ?? feishuCfg?.replyInThread ?? "disabled") === "enabled";
     const replyTargetMessageId =
       isTopicSession || configReplyInThread ? (ctx.rootId ?? ctx.messageId) : ctx.messageId;
+    // For relay events, the synthetic message_id (relay_xxx) is not a valid Feishu ID.
+    // Use parentId (the real Feishu message ID stored in parent_id) as reply target.
+    const effectiveReplyTargetMessageId =
+      isRelayEvent && ctx.parentId ? ctx.parentId : replyTargetMessageId;
     const threadReply = isGroup ? (groupSession?.threadReply ?? false) : false;
 
     if (broadcastAgents) {
@@ -1618,7 +1638,7 @@ export async function handleFeishuMessage(params: {
             agentId,
             runtime: runtime as RuntimeEnv,
             chatId: ctx.chatId,
-            replyToMessageId: replyTargetMessageId,
+            replyToMessageId: effectiveReplyTargetMessageId,
             skipReplyToInMessages: !isGroup,
             replyInThread,
             rootId: ctx.rootId,
@@ -1721,7 +1741,7 @@ export async function handleFeishuMessage(params: {
         agentId: route.agentId,
         runtime: runtime as RuntimeEnv,
         chatId: ctx.chatId,
-        replyToMessageId: replyTargetMessageId,
+        replyToMessageId: effectiveReplyTargetMessageId,
         skipReplyToInMessages: !isGroup,
         replyInThread,
         rootId: ctx.rootId,
@@ -1770,7 +1790,7 @@ export async function handleFeishuMessage(params: {
           cfg,
           to: ctx.chatId,
           text: noReplyText,
-          replyToMessageId: replyTargetMessageId,
+          replyToMessageId: effectiveReplyTargetMessageId,
           replyInThread: replyInThread || undefined,
           accountId: account.accountId,
         }).catch((err) => {

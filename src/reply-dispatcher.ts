@@ -387,7 +387,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
         }
       },
       onError: async (error, info) => {
-        params.runtime.error?.(
+        (params.runtime?.error ?? params.runtime?.log ?? console.error)(
           `feishu[${account.accountId}] ${info.kind} reply failed: ${String(error)}`,
         );
         await closeStreaming();

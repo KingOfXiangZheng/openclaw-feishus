@@ -69,7 +69,8 @@ export function relayBotMentions(params: {
   const groupQueue = getGlobalGroupQueue(log, runtime?.error ?? console.error);
 
   for (const target of targetAccounts) {
-    // Build a synthetic FeishuMessageEvent that looks like the bot sent a group message
+    // Build a synthetic FeishuMessageEvent that looks like the bot sent a group message.
+    // parent_id stores the real Feishu message ID so the reply target is valid.
     const syntheticEvent: FeishuMessageEvent = {
       sender: {
         sender_id: {
@@ -79,6 +80,7 @@ export function relayBotMentions(params: {
       },
       message: {
         message_id: `relay_${messageId ?? Date.now()}_${target.accountId}`,
+        parent_id: messageId,
         chat_id: chatId,
         chat_type: "group",
         message_type: "text",
@@ -93,6 +95,8 @@ export function relayBotMentions(params: {
       },
     };
 
+    // Each relay event gets a unique key so they never merge with each other
+    // or with pending user messages for the same bot.
     groupQueue.enqueue(
       chatId,
       {
@@ -102,7 +106,7 @@ export function relayBotMentions(params: {
         runtime,
         chatHistories: chatHistories ?? new Map(),
       },
-      `relay_${target.accountId}`,
+      `relay_${messageId ?? Date.now()}_${target.accountId}`,
     );
   }
 }
