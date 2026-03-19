@@ -40,6 +40,11 @@ import { getBotsInGroup } from "./group-bot-roster.js";
 const recordedMessageIds = new Set<string>();
 const MAX_RECORDED_IDS = 1000;
 
+// Track per-bot turn count in each group for teammates context throttling.
+// Key: `${chatId}:${accountId}`, Value: turn count since last teammates context.
+const groupBotTurnCount = new Map<string, number>();
+const TEAMMATES_CONTEXT_INTERVAL = 5;
+
 function markMessageRecorded(messageId: string): boolean {
   if (recordedMessageIds.has(messageId)) {
     return false;
@@ -87,22 +92,21 @@ function buildTeammatesContext(
   }
 
   const teammateList = teammates
-    .map((bot) => `${bot.name} @mention 格式： <at user_id="${bot.openId}">${bot.name}</at>`)
+    .map((bot) => `- ${bot.name}: <at user_id="${bot.openId}">${bot.name}</at>`)
     .join("\n");
 
   const lines = [
     "[System: 群内其他 AI 队友]",
     teammateList,
-    "⚠️ 重要规则：",
-    "@mention 格式：<at user_id=\"openId\">名字</at>"
+    "",
+    "⚠️ @mention 规则：",
+    "1. 格式必须为 <at user_id=\"openId\">名字</at>，不要用 @名字",
+    "2. 仅在用户明确要求你联系某个队友、或任务确实需要其他队友参与时才 @",
+    "3. 不要回复其他 bot 的 @mention —— 如果是 bot 发来的消息 @了你，直接回复内容即可，不要再 @回去",
+    "4. 避免礼貌性/社交性的 @（如打招呼、确认收到），这会导致无限循环",
+    "[/System: 群内其他 AI 队友]",
+    "",
   ];
-
-  for (const bot of teammates) {
-    lines.push(`   - 若要联系${bot.name}请按照输出： <at user_id="${bot.openId}">${bot.name}</at>`);
-  }
-  lines.push("   ！！！请严格按照这种格式进行@mention,不要按照名字（例如@quinn）,否则对方无法收到消息！！！");
-  lines.push("[/System: 群内其他 AI 队友]");
-  lines.push("");
 
 
   return lines.join("\n");
@@ -1548,6 +1552,12 @@ export async function handleFeishuMessage(params: {
 
       const teammatesInfo = buildTeammatesContext(ctx.chatId, accountId, accountsCfg as Record<string, unknown> | undefined, log);
 
+      // Only include teammates context every N turns to save context window.
+      const turnKey = `${ctx.chatId}:${accountId}`;
+      const turnCount = (groupBotTurnCount.get(turnKey) ?? 0) + 1;
+      groupBotTurnCount.set(turnKey, turnCount);
+      const shouldIncludeTeammates = teammatesInfo && (turnCount === 1 || turnCount % TEAMMATES_CONTEXT_INTERVAL === 0);
+
       if (isGroup && missed.contextText) {
         // Use plural hint when the current message contains merged events
         const isMerged = ctx.content.includes("\n[") && /消息\d+:/.test(ctx.content);
@@ -1563,9 +1573,9 @@ export async function handleFeishuMessage(params: {
         }
       }
 
-      if (isGroup && teammatesInfo) {
+      if (isGroup && shouldIncludeTeammates) {
         combinedBody = `${teammatesInfo}\n${combinedBody}`;
-        log(`feishu[${logTag}]: prepended teammates context`);
+        log(`feishu[${logTag}]: prepended teammates context (turn #${turnCount})`);
       }
     }
 
