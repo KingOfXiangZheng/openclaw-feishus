@@ -35,7 +35,7 @@ const FEISHU_REACTION_VERIFY_TIMEOUT_MS = 1_500;
 // same group are processed strictly in arrival order regardless of which bot
 // received them. Key = chatId.
 
-type GroupQueueItem = {
+export type GroupQueueItem = {
   event: FeishuMessageEvent;
   accountId: string;
   cfg: ClawdbotConfig;
@@ -45,7 +45,7 @@ type GroupQueueItem = {
 
 let globalGroupQueue: GroupMessageQueue<GroupQueueItem> | undefined;
 
-function getGlobalGroupQueue(
+export function getGlobalGroupQueue(
   log: (msg: string) => void,
   error: (msg: string) => void,
 ): GroupMessageQueue<GroupQueueItem> {

@@ -17,6 +17,7 @@ import { sendMarkdownCardFeishu, sendMessageFeishu } from "./send.js";
 import { FeishuStreamingSession, mergeStreamingText } from "./streaming-card.js";
 import { resolveReceiveIdType } from "./targets.js";
 import { addTypingIndicator, removeTypingIndicator, type TypingIndicatorState } from "./typing.js";
+import { relayBotMentions } from "./bot-relay.js";
 
 /** Detect if text contains markdown elements that benefit from card rendering */
 function shouldUseCard(text: string): boolean {
@@ -232,6 +233,15 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
           chatType: "group",
           contentType: "streaming_card",
         }).catch(() => {});
+
+        // Relay: if streaming reply @-mentions another bot, enqueue for that bot
+        relayBotMentions({
+          chatId,
+          senderAccountId: accountId ?? "bot",
+          text,
+          cfg,
+          runtime: params.runtime,
+        });
       }
     }
     streaming = null;

@@ -9,6 +9,7 @@ import { getFeishuRuntime } from "./runtime.js";
 import { assertFeishuMessageApiSuccess, toFeishuSendResult } from "./send-result.js";
 import { resolveFeishuSendTarget } from "./send-target.js";
 import type { FeishuChatType, FeishuMessageInfo, FeishuSendResult } from "./types.js";
+import { relayBotMentions } from "./bot-relay.js";
 
 const WITHDRAWN_REPLY_ERROR_CODES = new Set([230011, 231003]);
 
@@ -357,6 +358,15 @@ export async function sendMessageFeishu(
       chatType: "group",
       contentType: "text",
     }).catch(() => {});
+
+    // Relay: if reply @-mentions another bot, enqueue for that bot
+    relayBotMentions({
+      chatId: result.chatId,
+      senderAccountId: accountId ?? "bot",
+      text: text ?? "",
+      messageId: result.messageId,
+      cfg,
+    });
   }
 
   return result;
@@ -408,6 +418,15 @@ export async function sendCardFeishu(params: SendFeishuCardParams): Promise<Feis
       chatType: "group",
       contentType: "interactive",
     }).catch(() => {});
+
+    // Relay: if card reply @-mentions another bot, enqueue for that bot
+    relayBotMentions({
+      chatId: result.chatId,
+      senderAccountId: accountId ?? "bot",
+      text: cardText,
+      messageId: result.messageId,
+      cfg,
+    });
   }
 
   return result;
