@@ -1027,16 +1027,28 @@ export async function handleFeishuMessage(params: {
   // instead of calling the Feishu API (cross-app open_id lookup fails).
   let permissionErrorForAgent: PermissionError | undefined;
   if (event.sender.sender_type === "app") {
-    // Bot sender — resolve from botNames map using open_id → accountId reverse lookup
-    const senderOid = event.sender.sender_id.open_id?.trim();
-    if (senderOid) {
-      for (const [aid, oid] of botOpenIds.entries()) {
-        if (oid === senderOid) {
-          const name = botNames.get(aid);
-          if (name) ctx = { ...ctx, senderName: name };
-          break;
+    // Bot sender — resolve display name from botNames.
+    // For relay events, user_id holds the sender's accountId (set by bot-relay.ts)
+    // which gives a direct lookup. Fall back to open_id reverse lookup for
+    // non-relay bot events (e.g. card actions).
+    const senderAccountIdFromEvent = event.sender.sender_id.user_id?.trim();
+    let resolvedBotName: string | undefined;
+    if (senderAccountIdFromEvent) {
+      resolvedBotName = botNames.get(senderAccountIdFromEvent);
+    }
+    if (!resolvedBotName) {
+      const senderOid = event.sender.sender_id.open_id?.trim();
+      if (senderOid) {
+        for (const [aid, oid] of botOpenIds.entries()) {
+          if (oid === senderOid) {
+            resolvedBotName = botNames.get(aid);
+            break;
+          }
         }
       }
+    }
+    if (resolvedBotName) {
+      ctx = { ...ctx, senderName: resolvedBotName };
     }
   } else if (feishuCfg?.resolveSenderNames ?? true) {
     const senderResult = await resolveFeishuSenderName({
@@ -1358,9 +1370,11 @@ export async function handleFeishuMessage(params: {
     });
     const mediaPayload = buildAgentMediaPayload(mediaList);
 
-    // Fetch quoted/replied message content if parentId exists
+    // Fetch quoted/replied message content if parentId exists.
+    // Skip for relay events — parent_id stores the original Feishu message ID
+    // for reply targeting, not an actual quoted message reference.
     let quotedContent: string | undefined;
-    if (ctx.parentId) {
+    if (ctx.parentId && !isRelayEvent) {
       try {
         const quotedMsg = await getMessageFeishu({
           cfg,
@@ -1417,7 +1431,10 @@ export async function handleFeishuMessage(params: {
         if (quotedContent) {
           userMsg = `[Replying to: "${quotedContent}"]\n\n${ctx.content}`;
         }
-        lines.push(`[${ts}] [message_id: ${ctx.messageId}]`);
+        // For relay events, display the original Feishu message ID (stored in
+        // parent_id) instead of the synthetic relay_xxx ID.
+        const displayMessageId = isRelayEvent && ctx.parentId ? ctx.parentId : ctx.messageId;
+        lines.push(`[${ts}] [message_id: ${displayMessageId}]`);
         lines.push(`${senderLabel}${senderTag}: ${userMsg}`);
       }
 

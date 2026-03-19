@@ -75,6 +75,10 @@ export function relayBotMentions(params: {
       sender: {
         sender_id: {
           open_id: senderOpenId ?? senderAccountId,
+          // Store the sender's accountId so the receiver can resolve the
+          // display name directly from botNames without a cross-app open_id
+          // reverse lookup (open_ids are app-scoped and won't match).
+          user_id: senderAccountId,
         },
         sender_type: "app",
       },
@@ -95,8 +99,9 @@ export function relayBotMentions(params: {
       },
     };
 
-    // Each relay event gets a unique key so they never merge with each other
-    // or with pending user messages for the same bot.
+    // Use target accountId as merge key — same as normal user messages.
+    // This way relay events and pending user messages for the same bot
+    // merge together in the queue.
     groupQueue.enqueue(
       chatId,
       {
@@ -106,7 +111,7 @@ export function relayBotMentions(params: {
         runtime,
         chatHistories: chatHistories ?? new Map(),
       },
-      `relay_${messageId ?? Date.now()}_${target.accountId}`,
+      target.accountId,
     );
   }
 }
